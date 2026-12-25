@@ -77,12 +77,13 @@ class MainActivity:ComponentActivity(){
                 val scope=rememberCoroutineScope()
                 val account=remember{WatchAccount(applicationContext,scope)}
                 var sound by remember{mutableStateOf(false)}
+                var micTest by remember{mutableStateOf(false)}
                 var now by remember{mutableLongStateOf(System.currentTimeMillis())}
                 LaunchedEffect(account.token,state.active,owner){
                     if(!state.active)owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED){account.poll()}
                 }
                 LaunchedEffect(state.connected,state.started,resting){while(state.connected&&!resting){now=System.currentTimeMillis();delay(1000)}}
-                LaunchedEffect(state.active){if(!state.active)sound=false}
+                LaunchedEffect(state.active){if(state.active)micTest=false else sound=false}
                 LaunchedEffect(shortcut){
                     val id=shortcut?:return@LaunchedEffect
                     shortcut=null
@@ -101,12 +102,16 @@ class MainActivity:ComponentActivity(){
                         state.active->CallScreen(state,now,Calls.engine!=null,{Calls.engine?.mute()},{sound=true}){startService(Intent(this@MainActivity,CallService::class.java).setAction("end"))}
                         account.token.isEmpty()->SignInScreen(account.busy,error.ifEmpty{account.message}){name,password->account.signIn(name,password)}
                         ringing!=null->IncomingScreen(ringing.name,{account.take(ringing);dial(Dial(account.token,ringing.name,room=ringing.id))}){account.decline(ringing)}
+                        // An incoming call takes over from the test, which stops by itself.
+                        micTest->BasicSwipeToDismissBox(onDismissed={micTest=false},state=rememberSwipeToDismissBoxState()){background->
+                            if(background)Box(Modifier.fillMaxSize().background(Color.Black)) else MicTestScreen{micTest=false}
+                        }
                         else->{
                             val ended=state.status.takeUnless{it=="Ready"||it=="Call ended"}.orEmpty()
                             val last=CallDiagnostics.report(this@MainActivity)
                             HomeScreen(account.contacts,account.loaded,account.busy,error.ifEmpty{account.message.ifEmpty{ended}},account.username,
                                 "Open the app to see incoming calls.\nVersion ${BuildConfig.VERSION_NAME}"+if(last.isEmpty())"" else "\nLast call: $last",
-                                {dial(Dial(account.token,it.name,contact=it.id))},{account.signOut()})
+                                {dial(Dial(account.token,it.name,contact=it.id))},{micTest=true},{account.signOut()})
                         }
                     }
                 }

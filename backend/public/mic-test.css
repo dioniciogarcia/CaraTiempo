@@ -1,0 +1,5 @@
+.mic-test{max-width:560px;margin:24px auto;display:flex;flex-direction:column;gap:18px;padding:24px}
+.mic-test meter,.mic-test audio,.mic-test select{width:100%}
+.mic-test meter{height:24px}
+.mic-test audio[hidden]{display:none}
+.mic-test select{min-height:44px}

@@ -1,0 +1,64 @@
+/* Calls on a PC: one slim toolbar, names in the corner, details at the side. */
+.head-tools #floating,#showContacts{display:none}
+#micTestLink{border-top:1px solid var(--line)}
+/* A settings section shown inside the PC settings window */
+.settings-part{background:var(--bg)!important;color:var(--ink)}.settings-part #settings{padding:0 56px 44px;animation:none}
+.settings-part #settings>*{max-width:760px;margin-inline:0}.settings-part #settings .sheet-head,.settings-part #settings [data-s],.settings-part .private{display:none}
+.settings-part #settingsNote{margin:0 0 6px;font-size:15px}
+[data-part=mic] [data-s=mic],[data-part=video] [data-s=video],[data-part=connection] [data-s=connection]{display:block!important}
+[data-part=video] .group>h3,[data-part=connection] .group>h3{display:none}
+.settings-part .group>h3+.set-row{border-top:0}
+.settings-part .group{padding:0 24px}.settings-part .set-row{min-height:66px}
+.settings-part{scrollbar-color:var(--line) transparent}
+@media (min-width:640px) and (min-height:501px){
+.call-page{--dock:0px;--bar:rgba(12,20,38,.8)}
+.call-page:has(#details[open]:not(:modal)){--dock:340px}
+/* Everything floats over the picture, so the panel around it disappears */
+[data-phase=active] .shell,[data-remote=true] .shell{inset:0;right:var(--dock);max-width:none;margin:0;padding:0 24px 110px;border-radius:0;background:none;display:flex;transform:none;transition:opacity .25s,visibility .25s}
+[data-remote=true] .shell{pointer-events:none;padding:0}
+[data-remote=true] .shell .control,[data-remote=true] .shell .round,[data-remote=true] .shell .pill{pointer-events:auto}
+.controls-hidden[data-remote=true] .shell{transform:none}.controls-hidden[data-remote=true]{cursor:none}
+[data-phase=active][data-remote=false] .hero{justify-content:center;gap:0}
+[data-remote=false] .orb{width:208px;height:208px;font-size:84px;margin:0 0 44px;order:-2}[data-remote=false] .who{order:0}
+[data-kind=contact] .shell{padding-bottom:40px}[data-kind=contact][data-phase=idle] .hero,[data-kind=contact][data-phase=joining] .hero{justify-content:center}
+.who h1{font-size:48px;letter-spacing:-1.4px}
+[data-remote=true] .hero{position:fixed;left:24px;top:24px;width:auto;flex:none;gap:14px;height:56px;padding:0 22px 0 8px;border-radius:28px;background:var(--bar)}
+[data-remote=true] .orb{width:40px;height:40px;font-size:17px;margin:0;order:0}
+[data-remote=true] .who{display:flex;align-items:baseline;gap:12px}[data-remote=true] h1{font-size:18px;letter-spacing:-.2px}[data-remote=true] .timer{font-size:16px}
+#showContacts{position:fixed;left:24px;top:24px;width:56px;height:56px;background:var(--bar)}#showContacts:not([hidden]){display:inline-grid}#showContacts::before{transition:rotate .2s}.beside #showContacts::before{rotate:180deg}
+[data-remote=true] #showContacts:not([hidden])~.hero{left:88px}
+[data-remote=false] #showContacts{display:none}
+[data-phase=active] .head-tools,[data-remote=true] .head-tools{position:fixed;top:24px;right:calc(24px + var(--dock));gap:8px}
+.head-tools .round,[data-remote=true] .head-tools .round{width:48px;height:48px;background:var(--bar)}
+.head-tools .round:hover,#showContacts:hover{background:rgba(40,56,88,.92)}
+[data-remote=true] .head-tools #floating:not([hidden]){display:inline-grid}
+/* Toolbar */
+.controls,[data-remote=true] .controls{position:fixed;left:calc((100% - var(--dock))/2);bottom:28px;translate:-50% 0;display:flex;gap:8px;width:auto;max-width:none;margin:0;padding:10px;border-radius:36px;background:var(--bar)}
+.controls .control,[data-remote=true] .controls .control{flex-direction:row;gap:9px;width:auto;height:52px;padding:0 20px 0 16px;border-radius:26px;background:var(--c);font-size:15px;font-weight:600;white-space:nowrap;transition:filter .15s,background-color .2s}
+.controls .control::before,[data-remote=true] .controls .control::before{width:23px;height:23px;border-radius:0;background:var(--i) center/contain no-repeat}
+.controls .control:hover:not(:disabled){filter:brightness(1.25)}.controls .control[aria-pressed=true]:hover{filter:brightness(.92)}
+.controls .control[aria-pressed=true]{color:var(--call-ink)}
+.controls .control:focus-visible{outline:3px solid #fff;outline-offset:3px}.controls .control:focus-visible::before{outline:none}
+.call-notes,[data-remote=true] .call-notes{position:fixed;left:0;right:var(--dock);bottom:116px;margin:0;pointer-events:none}.call-notes>*{pointer-events:auto}
+/* Own picture */
+.local-box,.controls-hidden[data-remote=true] .local-box{right:calc(24px + var(--dock));bottom:116px;width:216px;height:136px;transition:opacity .2s}
+.local-box .round{width:36px;height:36px}
+/* Details beside the call, sound just above the toolbar */
+#details:not(:modal)[open]{inset:0 0 0 auto;margin:0;z-index:6;width:340px;height:100%;max-height:none;border-radius:0;background:#0e1524;border-left:1px solid var(--line);padding:22px;animation:fade .2s}
+#details:not(:modal) .stats.three{grid-template-columns:1fr}#details:not(:modal) .stats{grid-template-columns:1fr;gap:0}
+#details:not(:modal) .stats>div{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:40px;padding:0;border-radius:0;background:none;border-top:1px solid var(--line)}
+#details:not(:modal) .stats strong{text-align:right}#details:not(:modal) .stats small{font-size:14px;flex:none}
+#details:not(:modal) .set-link{font-size:14px;gap:10px}#details:not(:modal) .group{padding:0 14px}
+#details:not(:modal) h2{font-size:20px}#details:not(:modal) h3{font-size:16px}
+.call-page .sheet:modal{inset:0;margin:auto;width:460px;height:fit-content;max-height:calc(100% - 48px);border-radius:30px;padding:26px;animation:fade .2s}
+.call-page .sheet.closing{animation:fade .15s reverse forwards}
+#outputPanel:modal{margin:auto auto 116px}#outputPanel::backdrop{background:rgba(2,6,14,.35)}
+.call-page:not(.settings-part) #settings:modal{padding-top:36px}
+/* Before joining the private room */
+[data-kind=room][data-phase=idle] .backdrop,[data-kind=invite][data-phase=idle] .backdrop{background:linear-gradient(rgba(8,14,30,.1) 30%,rgba(8,14,30,.88) 78%),#24344f url(/images/wide.webp) 60% 50%/cover}
+[data-kind=room][data-phase=idle] .shell,[data-kind=invite][data-phase=idle] .shell{align-items:flex-start;padding:80px 48px 48px}
+[data-kind=room][data-phase=idle] h1,[data-kind=invite][data-phase=idle] h1{font-size:56px;letter-spacing:-1.8px}
+.call-top{top:24px;left:24px;right:24px}.call-top .round{width:48px;height:48px}
+}
+@media (min-width:1180px) and (min-height:501px){.local-box,.controls-hidden[data-remote=true] .local-box{bottom:28px;width:288px;height:180px}
+.call-page:has(#details[open]:not(:modal)) .local-box{bottom:116px;width:216px;height:136px}}

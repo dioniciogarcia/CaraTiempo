@@ -1,4 +1,20 @@
-# CaraTiempo backend + browser v0.2.3
+# CaraTiempo backend + browser v0.5.0
+
+New in v0.5.0: a PC layout for windows at least 1000 px wide and 501 px tall. `desk.css` + `desk.js` hold the sidebar, the chosen contact, the incoming-call card and the settings sections; `call-desk.css` holds the call toolbar and side panel (call page from 640 px wide). Smaller windows and phones keep the previous layout, so check both when editing. Strings ending in `PC` replace the phone text on a PC. The chosen speakers are remembered (`vr2.output`). Server, signaling and media code are unchanged.
+
+## v0.4.0
+
+New in v0.4.0:
+- **One address.** Contacts (`/accounts`) stays loaded; calls, the private room and media settings open over it in a same-origin frame (`shell.js`). `/?call=`, `/?room=1` and `/#invite=` still work when opened directly. Inside the frame `app.js` joins by itself and starts the camera on video calls, as Android does.
+- **Call notifications** with standard Web Push (`push.js`, `notify.js`, `sw.js`): no Firebase project, no secret to set. The signing key is created once in the Accounts database (`push_keys`); deleting it silences every device until it is turned on again. Only known browser push hosts are contacted. A call is announced at once and up to three more times, 10 seconds apart, using the Accounts object's alarm. Devices showing Contacts ring by themselves (`ringer.js`) and are skipped. iPhone needs iOS 16.4+ and the Home Screen icon.
+- **Missed calls**: `GET /api/missed`, `POST /api/missed/clear`. New endpoints: `/api/push/key|subscribe|unsubscribe|test`. Existing endpoints and the Android, TV and Wear apps are unchanged.
+- **Sessions**: the website keeps its session in localStorage, and any use renews it; 30 days without use signs the device out.
+
+## v0.3.0
+
+The website shares the Android app's look (colors, Plus Jakarta Sans, Material icons, dark and light themes), with full-screen incoming, voice and video calls, a movable own-camera picture, and audio/video/connection options moved to Settings. The Worker, API, signaling, WebRTC, PCM/Opus and codec code is unchanged. Files: `theme.js` (theme before first paint), `sheets.js` (panels), `style.css` (shared), `accounts.*` (Contacts), `index.html` + `call.css` + `call-ui.js` (calls; display only). `app.js` still owns the call and finds elements by id: keep the ids. Change the `?v=` numbers when editing CSS or JS. Font: SIL Open Font License 1.1. Icons: Material Icons, Apache License 2.0.
+
+## v0.2.3
 
 Contacts are now the default website entry point; existing account call and private invitation URLs remain compatible. Foreground call checks run every three seconds, directory refreshes every thirty seconds. Existing accounts, passwords and Cloudflare secrets are preserved.
 
@@ -7,13 +23,13 @@ This replaces the website v0.4.0 using the same private-voice-room Worker. Exist
 ## Windows
 Extract the website ZIP, close active calls, then double-click UPDATE.cmd. The script runs npm install, wrangler deploy, and checks for ACCOUNT_PEPPER; it generates a random secret only if it is absent. If it cannot inspect secrets it stops rather than overwriting the secret. If setup fails, send the errors, do not rotate ACCOUNT_PEPPER. Keep all existing secrets (ROOM_PASSWORD, optional TURN).
 
-Open https://private-voice-room.dioniciogarcia.workers.dev/ on Lucy's iPhone in Safari. The Contacts screen is the default. The private password room remains accessible from Contacts or at /?room=1. Old invitation and contact-call links still open the call screen. Register usernames with 3–24 letters, numbers or underscore and distinct passwords of 8–128 characters. Use exact username search, accept requests, start a call, have the other person open Contacts and join. The browser may require a tap to grant microphone permission. Video can be enabled in the call UI after connecting. Incoming calls refresh every 3 seconds while the lobby is visible. Tap Answer then Join call to allow Safari to activate the microphone. No background notifications yet.
+Open https://private-voice-room.dioniciogarcia.workers.dev/ on Lucy's iPhone in Safari. The Contacts screen is the default. The private password room remains accessible from Contacts or at /?room=1. Old invitation and contact-call links still open the call screen. Register usernames with 3–24 letters, numbers or underscore and distinct passwords of 8–128 characters. Use exact username search, accept requests, start a call, have the other person open Contacts and join. The browser may require a tap to grant microphone permission. Video can be enabled in the call UI after connecting. Incoming calls refresh every 3 seconds while the lobby is visible. Tap Answer to join.
 
 ## Backend design and limits
 The small directory is a SQLite Durable Object, not a separate paid D1 database. Account calls use randomly named independent Room Durable Objects. Only authenticated participants on their registered device may join. The existing shared password room is unchanged. No media is hosted or stored by the directory. Direct WebRTC is preferred; TURN is optional and not enabled by this update. Cloudflare free-tier limits still apply.
 
-Passwords use salted PBKDF2-SHA256, 100,000 iterations (Workers WebCrypto limit), after HMAC with ACCOUNT_PEPPER. Do not rotate the pepper without a migration; it is required to verify passwords. Sessions are random 256-bit bearer credentials, stored only as hashes server-side, expire after 30 days, and are revocable. Android stores the credential using Keystore; web sessionStorage is tab-scoped but accessible to same-origin JavaScript. Account recovery is not implemented, signup is currently open with rate and capacity limits, and username search is exact-match. Device revocation prevents future authentication; it does not instantly terminate an already-negotiated P2P stream. This is a small private beta, not a hardened public service. Do not use a reused password.
-Device registration is preparation for Handoff only. Call transfer, notifications, and other platforms are not implemented yet.
+Passwords use salted PBKDF2-SHA256, 100,000 iterations (Workers WebCrypto limit), after HMAC with ACCOUNT_PEPPER. Do not rotate the pepper without a migration; it is required to verify passwords. Sessions are random 256-bit bearer credentials, stored only as hashes server-side, expire after 30 days, and are revocable. Android stores the credential using Keystore; the website keeps it in localStorage, which same-origin JavaScript can read. Account recovery is not implemented, signup is currently open with rate and capacity limits, and username search is exact-match. Device revocation prevents future authentication; it does not instantly terminate an already-negotiated P2P stream. This is a small private beta, not a hardened public service. Do not use a reused password.
+Device registration is preparation for Handoff only. Call transfer is not implemented yet.
 
 ## Tests
 Node 22+ (node:sqlite) for accounts tests:
@@ -26,5 +42,7 @@ node tests/invites.mjs
 node tests/media.mjs
 node tests/pcm.mjs
 node tests/output.mjs
+node tests/account-call.mjs
+node tests/push.mjs
 ```
 SQLite mock tests use Node's SQLite and fake WebSockets; they are not a live Workers deployment test. Browser and native device tests are still needed.

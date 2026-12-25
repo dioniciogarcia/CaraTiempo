@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 const server=createServer(async(req,res)=>{
  try{const path=new URL(req.url,'http://localhost').pathname;
  const data=await readFile(new URL('../public'+(path==='/'?'/index.html':path),import.meta.url));
- const mime=path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':path.endsWith('.png')?'image/png':path.endsWith('.json')?'application/json':'text/html';
+ const mime=path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':path.endsWith('.svg')?'image/svg+xml':path.endsWith('.png')?'image/png':path.endsWith('.json')?'application/json':'text/html';
  res.writeHead(200,{'Content-Type':mime});res.end(data)}
  catch{res.writeHead(404);res.end()}
 });
@@ -26,7 +26,7 @@ async function page(){
   sockets.add(s);route.onMessage(m=>room.webSocketMessage(s,m).catch(console.error));
   route.onClose(()=>{s.readyState=3;sockets.delete(s);room.webSocketClose(s)});
  });
- await p.goto(base);return p
+ await p.goto(base+'/?room=1');return p
 }
 async function join(p,password='test-only'){
  await p.locator('#password').fill(password);await p.locator('#join').click();
@@ -40,14 +40,14 @@ try{
  await p1.waitForFunction(()=>document.querySelector('#engineBadge').textContent==='PCM active',{},{timeout:15000});
  await p2.waitForFunction(()=>document.querySelector('#engineBadge').textContent==='PCM active',{},{timeout:15000});
  await p1.locator('#camera').click();
- await p2.waitForFunction(()=>!document.querySelector('#videoStage').hidden,{},{timeout:15000});
+ await p2.waitForFunction(()=>document.body.dataset.remote==='true',{},{timeout:15000});
  await p2.waitForFunction(()=>document.querySelector('#remoteVideo').videoWidth>0,{},{timeout:15000});
  await p1.locator('#camera').click();
  console.log('Two-peer WebRTC connected:',await p1.locator('#rtt').textContent(),await p1.locator('#route').textContent());
- await join(p3);await p3.waitForFunction(()=>document.querySelector('#status').textContent.includes('full'));
- await p1.locator('#mute').click();assert.equal(await p1.locator('#mute').textContent(),'Unmute mic');
- await p1.locator('#language').click();assert.equal(await p1.locator('#leave').textContent(),'Salir de la sala');
- await p1.locator('#theme').click();
+ await join(p3);await p3.waitForFunction(()=>document.querySelector('#status').textContent.includes('Two sessions'));
+ await p1.locator('#mute').click();assert.equal(await p1.locator('#mute').textContent(),'Unmute');
+ await p1.locator('#language').evaluate(e=>{e.value='es';e.dispatchEvent(new Event('change'))});assert.equal(await p1.locator('#leave').textContent(),'Salir');
+ await p1.locator('#theme').evaluate(e=>{e.value='light';e.dispatchEvent(new Event('change'))});assert.equal(await p1.evaluate(()=>document.documentElement.dataset.theme),'light');
  await p1.screenshot({path:'/tmp/voice-room-mobile.png',fullPage:true});
  await p2.locator('#leave').click();await state(p1,'waiting');
  await join(p2);await Promise.all([state(p1,'connected'),state(p2,'connected')]);

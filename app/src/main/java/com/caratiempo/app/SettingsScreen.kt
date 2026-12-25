@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.Watch
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -35,7 +36,7 @@ import androidx.compose.ui.unit.sp
 internal fun shortName(q:Quality)=when(q){Quality.SAVER->"Saver";Quality.BALANCED->"Medium";Quality.HD->"High";Quality.MAX->"Max"}
 
 @Composable internal fun SettingsScreen(username:String,devices:List<Device>,wifi:Quality,mobile:Quality,roomSaved:Boolean,busy:Boolean,notice:String,
-    onDismissNotice:()->Unit,onClose:()->Unit,onSignOut:()->Unit,onRemoveDevice:(Device)->Unit,onQuality:(Boolean,Quality)->Unit,onForgetRoom:()->Unit,updates:@Composable ()->Unit){
+    onDismissNotice:()->Unit,onClose:()->Unit,onSignOut:()->Unit,onRemoveDevice:(Device)->Unit,onQuality:(Boolean,Quality)->Unit,onForgetRoom:()->Unit,onMicTest:()->Unit,updates:@Composable ()->Unit){
     val p=LocalPalette.current
     Column(Modifier.fillMaxSize().background(p.background).verticalScroll(rememberScrollState()).safeDrawingPadding().padding(start=20.dp,end=20.dp,top=10.dp,bottom=24.dp),
         verticalArrangement=Arrangement.spacedBy(14.dp)){
@@ -58,6 +59,7 @@ internal fun shortName(q:Quality)=when(q){Quality.SAVER->"Saver";Quality.BALANCE
                 Label("Calls adjust by themselves when the connection is slow.",14.sp,FontWeight.Normal,p.muted)
             }
         }
+        Group{SettingRow(Icons.Rounded.Mic,"Microphone test","Record and play back locally",false){TextAction("Test",onClick=onMicTest)}}
         if(devices.isNotEmpty())Group{
             devices.forEachIndexed{i,d->
                 SettingRow(deviceIcon(d.platform),d.name.ifBlank{"Unknown device"},if(d.current)"This phone" else "Signed in",i<devices.lastIndex){

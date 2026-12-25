@@ -1,6 +1,6 @@
 # CaraTiempo Wear — 0.2.0 preview
 
-New in 0.2.0: the redesigned look shared with the phone app; a full-screen incoming call with Join and Decline while the app is open (checked every 8 seconds, only on screen); touch-bezel scrolling; a dimmed call screen when the wrist goes down; and a quick-call tile with the first three contacts. The call engine is unchanged. The icon files under `app/src/main/java/androidx` are copied unchanged from Google's Material Icons (Apache License 2.0). The notes below describe the call engine.
+New in 0.2.0: the redesigned look shared with the phone app; a full-screen incoming call with Join and Decline while the app is open (checked every 8 seconds, only on screen); touch-bezel scrolling; a dimmed call screen when the wrist goes down; and a quick-call tile with the first three contacts. The 0.1.2 microphone test is kept, restyled as a watch list (`MicTestView` in `WatchUi.kt`; recording and playback stay in `MicTest.kt`). The call engine is unchanged. The icon files under `app/src/main/java/androidx` are copied unchanged from Google's Material Icons (Apache License 2.0). The notes below describe the call engine.
 
 A standalone, outgoing-first native Wear OS app with its own package ID (`com.caratiempo.wear`) and independent Gradle project. Uses the same deployed account and signaling API as the phone. No phone UI, backend or Cloudflare changes.
 

@@ -120,7 +120,7 @@ internal fun shortTime(context:android.content.Context)=android.text.format.Date
     }
 }
 
-@Composable internal fun HomeScreen(contacts:List<Contact>,loaded:Boolean,busy:Boolean,notice:String,username:String,footer:String,onCall:(Contact)->Unit,onSignOut:()->Unit){
+@Composable internal fun HomeScreen(contacts:List<Contact>,loaded:Boolean,busy:Boolean,notice:String,username:String,footer:String,onCall:(Contact)->Unit,onMicTest:()->Unit,onSignOut:()->Unit){
     WatchList{
         item{Label("CaraTiempo",17.sp,FontWeight.Bold,modifier=Modifier.padding(bottom=3.dp).semantics{heading()})}
         if(notice.isNotEmpty())item{Label(notice,13.sp,color=Quiet,lines=4,modifier=Modifier.padding(horizontal=14.dp,vertical=3.dp))}
@@ -136,6 +136,7 @@ internal fun shortTime(context:android.content.Context)=android.text.format.Date
             }
         }
         item{Label(if(username.isEmpty())"" else "@$username",13.sp,color=Dim,modifier=Modifier.padding(top=10.dp))}
+        item{Pill("Test microphone",RowBlue,enabled=!busy,onClick=onMicTest)}
         item{Pill("Sign out",RowBlue,enabled=!busy,onClick=onSignOut)}
         item{Label(footer,12.sp,color=Dim,lines=5,modifier=Modifier.padding(horizontal=20.dp,vertical=4.dp))}
     }
@@ -219,6 +220,40 @@ private fun soundIcon(route:String)=when(route){"Speaker","System"->Icons.AutoMi
             }
         }
         item{Label("Pair headphones with the watch in its Bluetooth settings.",12.sp,color=Dim,lines=4,modifier=Modifier.padding(horizontal=20.dp,vertical=6.dp))}
+    }
+}
+/** Look of the microphone test; recording and playback live in MicTest.kt. */
+@Composable internal fun MicTestView(status:String,level:Float,details:String,routes:List<Pair<Int,String>>,selected:Int,recording:Boolean,playing:Boolean,hasClip:Boolean,askBluetooth:Boolean,
+    onRecord:()->Unit,onPlay:()->Unit,onStop:()->Unit,onRoute:(Int)->Unit,onBluetooth:()->Unit){
+    val busy=recording||playing
+    WatchList{
+        item{Label("Microphone test",17.sp,FontWeight.Bold,modifier=Modifier.semantics{heading()})}
+        item{Label(status,14.sp,color=Quiet,lines=5,modifier=Modifier.padding(horizontal=14.dp,vertical=2.dp))}
+        item{
+            val shown by animateFloatAsState(level,label="level")
+            Box(Modifier.padding(vertical=5.dp).width(124.dp).height(8.dp).clip(CircleShape).background(RowBlue).semantics{contentDescription="Microphone level ${(level*100).toInt()} percent"}){
+                Box(Modifier.fillMaxHeight().fillMaxWidth(shown.coerceIn(0f,1f)).clip(CircleShape).background(Sky))
+            }
+        }
+        if(busy)item{Pill("Stop",EndRed,onClick=onStop)} else{
+            if(hasClip)item{Pill("Play recording",onClick=onPlay)}
+            item{Pill(if(hasClip)"Record again" else "Record 5 sec",if(hasClip)RowBlue else Blue,onClick=onRecord)}
+        }
+        if(details.isNotEmpty())item{Label(details,12.sp,color=Dim,lines=6,modifier=Modifier.padding(horizontal=16.dp,vertical=4.dp))}
+        if(routes.size>1&&!busy){
+            item{Label("Test with",14.sp,FontWeight.SemiBold,modifier=Modifier.padding(top=8.dp))}
+            items(routes){(id,name)->
+                val on=id==selected
+                Surface(onClick={onRoute(id)},shape=RoundedCornerShape(26.dp),color=if(on)Blue else RowBlue,modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)){
+                    Row(Modifier.padding(horizontal=18.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+                        Label(name,14.sp,FontWeight.SemiBold,modifier=Modifier.weight(1f),align=TextAlign.Start,lines=2)
+                        if(on)Icon(Icons.Rounded.Check,"Selected",Modifier.size(18.dp),tint=Color.White)
+                    }
+                }
+            }
+        }
+        if(askBluetooth&&!busy)item{Pill("Allow Bluetooth",RowBlue,onClick=onBluetooth)}
+        item{Label("The recording stays on this watch and is erased when you leave.",12.sp,color=Dim,lines=4,modifier=Modifier.padding(horizontal=22.dp,vertical=6.dp))}
     }
 }
 /** Wrist down: black, few lit pixels, updated once a minute. */
