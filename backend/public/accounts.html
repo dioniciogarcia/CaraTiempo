@@ -1,25 +1,50 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0c1416"><meta name="apple-mobile-web-app-capable" content="yes">
-<title>CaraTiempo · Contacts</title><link rel="manifest" href="/manifest.json"><link rel="apple-touch-icon" href="/icon-192.png"><link rel="icon" href="/icon-192.png">
-<link rel="stylesheet" href="/style.css?v=32"><link rel="stylesheet" href="/accounts.css?v=60">
-</head><body class="contacts-page"><main class="account-shell">
-<header class="account-header"><a class="brand" href="/accounts" aria-label="CaraTiempo contacts"><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span>CaraTiempo</span></a><a class="room-link" href="/?room=1">Private room</a></header>
-<section class="account-card login-card" id="login">
-<div class="login-intro"><h1 id="loginTitle">Sign in</h1><p>Use your CaraTiempo account to call your contacts.</p></div>
-<form id="credentials"><label for="username">Username</label><input id="username" required minlength="3" maxlength="24" autocapitalize="none" autocomplete="username" spellcheck="false"><label for="password">Password</label><input id="password" type="password" required minlength="8" maxlength="128" autocomplete="current-password"><button class="primary" id="submit">Sign in</button></form>
-<button class="secondary" id="switch">Create account</button>
-<p class="hint">Use a unique password with at least 8 characters. Account recovery is not available yet.</p>
-</section>
+<meta name="theme-color" content="#080d18"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="CaraTiempo"><meta name="format-detection" content="telephone=no">
+<title>CaraTiempo</title><link rel="manifest" href="/manifest.json"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="icon" href="/icon.svg" type="image/svg+xml">
+<script src="/theme.js?v=70"></script>
+<link rel="preload" href="/fonts/jakarta-semibold.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="/fonts/jakarta-extrabold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css?v=70"><link rel="stylesheet" href="/accounts.css?v=70">
+</head><body class="contacts-page"><div class="status-strip" aria-hidden="true"></div><main class="account-shell">
+<header class="account-header"><h1>CaraTiempo</h1><button id="me" type="button" data-open="settings" aria-label="Settings and your account" data-l="settingsAccount"><span class="avatar" id="meAvatar" aria-hidden="true"></span></button></header>
+<section id="login" hidden><div class="login-inner">
+<h1 id="loginTitle">CaraTiempo</h1><p class="login-sub" id="loginSub" data-t="signInSub">Sign in to call your contacts</p>
+<form id="credentials"><div class="field"><label for="username" data-t="username">Username</label><input id="username" required minlength="3" maxlength="24" autocapitalize="none" autocorrect="off" autocomplete="username" spellcheck="false" enterkeyhint="next"></div>
+<div class="field"><label for="password" data-t="password">Password</label><input id="password" type="password" required minlength="8" maxlength="128" autocomplete="current-password" enterkeyhint="go"><button type="button" class="round i-eye" id="showPassword" aria-label="Show password" data-l="showPassword"></button></div>
+<p class="hint" id="passwordHint" data-t="passwordHint">A lost password can't be recovered yet.</p>
+<p class="message" data-message role="status" hidden></p>
+<button class="pill wide" id="submit">Sign in</button></form>
+<button class="text wide" id="switch" type="button">Create an account</button>
+<a class="login-room" href="/?room=1" data-t="room">Private room</a>
+</div></section>
 <section id="lobby" hidden>
-<div class="account-top"><div><h1>Contacts</h1><p id="who" class="hint"></p></div><button class="secondary compact" id="refresh">Refresh</button></div>
-<section id="incoming" class="incoming" aria-live="polite" hidden></section>
-<div class="status-line"><span class="presence-dot" aria-hidden="true"></span><span id="connectionState">Waiting for calls</span></div>
+<div class="big-actions"><a class="big i-link" href="/?room=1"><span data-t="room">Private room</span></a><button type="button" class="big i-add" data-open="add"><span data-t="add">Add contact</span></button></div>
+<p id="message" role="status" class="message" hidden></p>
 <div id="friends" class="contact-list"></div>
-<section class="account-card search-card"><h2>Add contacts</h2><form id="search"><label for="query">Find exact username</label><div class="account-row"><input id="query" minlength="3" maxlength="24" autocapitalize="none" spellcheck="false" required><button class="primary compact">Search</button></div></form><div id="results"></div></section>
-<details class="account-card devices"><summary>Account &amp; devices</summary><button class="secondary" id="devices">Refresh devices</button><div id="deviceList"></div><button class="secondary" id="logout">Sign out</button></details>
-<p class="hint notice">Keep this page open to receive calls. Incoming alerts do not work reliably when Safari or the iPhone is asleep.</p>
+<div class="tools" id="tools"><span class="presence-dot" aria-hidden="true"></span><span id="connectionState" role="status">Waiting for calls</span><button type="button" class="round quiet i-refresh" id="refresh" aria-label="Refresh contacts" data-l="refresh"></button></div>
+<p class="hint" data-t="keepOpen">Keep CaraTiempo open to receive calls. Calls can't reach this phone while Safari is closed or asleep.</p>
 </section>
-<p id="message" role="status" class="message" hidden></p><footer>Encrypted WebRTC media · No recordings</footer>
-</main><script type="module" src="/accounts-web.js?v=60"></script></body></html>
+</main>
+<section id="incoming" class="incoming" aria-live="polite" hidden></section>
+
+<dialog id="add" class="sheet" aria-labelledby="addTitle"><div class="sheet-head"><h2 id="addTitle" tabindex="-1" autofocus data-t="add">Add contact</h2><button type="button" class="round quiet i-close" data-close aria-label="Close" data-l="close"></button></div>
+<p class="sheet-intro" data-t="addIntro">Type their exact CaraTiempo username.</p>
+<form id="search"><div class="field"><label for="query" class="sr" data-t="username">Username</label><input id="query" minlength="3" maxlength="24" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="search" required><button class="round i-search" aria-label="Search" data-l="search"></button></div></form>
+<p class="message" data-message role="status" hidden></p><div id="results"></div></dialog>
+
+<dialog id="contactSheet" class="sheet" aria-labelledby="contactName"><div class="person"><span class="avatar" id="contactAvatar" aria-hidden="true"></span><div><h2 id="contactName" tabindex="-1" autofocus></h2><p id="contactUser"></p></div><button type="button" class="round quiet i-close" data-close aria-label="Close" data-l="close"></button></div>
+<div class="pair"><button type="button" class="pill quiet i-call" id="contactVoice" data-t="voice">Voice</button><button type="button" class="pill i-video" id="contactVideo" data-t="video">Video</button></div>
+<button type="button" class="text danger wide" id="contactRemove" data-t="removeContact">Remove contact</button></dialog>
+
+<dialog id="confirm" class="sheet" aria-labelledby="confirmTitle"><h2 id="confirmTitle" tabindex="-1" autofocus></h2><p class="sheet-intro" id="confirmText"></p><div class="pair"><button type="button" class="pill quiet" data-close data-t="cancel">Cancel</button><button type="button" class="pill danger" id="confirmYes"></button></div></dialog>
+
+<dialog id="settings" class="panel" aria-labelledby="settingsTitle"><div class="sheet-head"><h2 id="settingsTitle" tabindex="-1" autofocus data-t="settings">Settings</h2><button type="button" class="round quiet i-close" data-close aria-label="Close" data-l="close"></button></div>
+<p class="message" data-message role="status" hidden></p>
+<div class="group"><div class="contact account-row"><span class="avatar" id="accountAvatar" aria-hidden="true"></span><div class="contact-body"><div class="contact-title"><h3 id="accountName"></h3><p id="who"></p></div><button type="button" class="text danger" id="logout" data-t="signOut">Sign out</button></div></div></div>
+<div class="group"><div class="set-row"><label for="themeChoice" data-t="theme">Appearance</label><select id="themeChoice"><option value="system" data-t="themeSystem">Same as phone</option><option value="light" data-t="themeLight">Light</option><option value="dark" data-t="themeDark">Dark</option></select></div>
+<div class="set-row"><label for="language" data-t="language">Language</label><select id="language"><option value="en">English</option><option value="es">Español</option></select></div></div>
+<div class="group"><a class="set-link i-tune" href="/?room=1&amp;view=settings"><span data-t="media">Audio, video and connection</span></a></div>
+<div class="group"><h3 data-t="devices">Your devices</h3><div id="deviceList"></div><button type="button" class="text" id="devices" data-t="reloadDevices">Reload list</button></div>
+</dialog>
+<script type="module" src="/accounts-web.js?v=70"></script></body></html>

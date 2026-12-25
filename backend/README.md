@@ -1,4 +1,8 @@
-# CaraTiempo backend + browser v0.2.3
+# CaraTiempo backend + browser v0.3.0
+
+New in v0.3.0: the website shares the Android app's look (colors, Plus Jakarta Sans, Material icons, dark and light themes), with full-screen incoming, voice and video calls, a movable own-camera picture, and audio/video/connection options moved to Settings. The Worker, API, signaling, WebRTC, PCM/Opus and codec code is unchanged. Files: `theme.js` (theme before first paint), `sheets.js` (panels), `style.css` (shared), `accounts.*` (Contacts), `index.html` + `call.css` + `call-ui.js` (calls; display only). `app.js` still owns the call and finds elements by id: keep the ids. Change the `?v=` numbers when editing CSS or JS. Font: SIL Open Font License 1.1. Icons: Material Icons, Apache License 2.0.
+
+## v0.2.3
 
 Contacts are now the default website entry point; existing account call and private invitation URLs remain compatible. Foreground call checks run every three seconds, directory refreshes every thirty seconds. Existing accounts, passwords and Cloudflare secrets are preserved.
 
@@ -7,7 +11,7 @@ This replaces the website v0.4.0 using the same private-voice-room Worker. Exist
 ## Windows
 Extract the website ZIP, close active calls, then double-click UPDATE.cmd. The script runs npm install, wrangler deploy, and checks for ACCOUNT_PEPPER; it generates a random secret only if it is absent. If it cannot inspect secrets it stops rather than overwriting the secret. If setup fails, send the errors, do not rotate ACCOUNT_PEPPER. Keep all existing secrets (ROOM_PASSWORD, optional TURN).
 
-Open https://private-voice-room.dioniciogarcia.workers.dev/ on Lucy's iPhone in Safari. The Contacts screen is the default. The private password room remains accessible from Contacts or at /?room=1. Old invitation and contact-call links still open the call screen. Register usernames with 3–24 letters, numbers or underscore and distinct passwords of 8–128 characters. Use exact username search, accept requests, start a call, have the other person open Contacts and join. The browser may require a tap to grant microphone permission. Video can be enabled in the call UI after connecting. Incoming calls refresh every 3 seconds while the lobby is visible. Tap Answer then Join call to allow Safari to activate the microphone. No background notifications yet.
+Open https://private-voice-room.dioniciogarcia.workers.dev/ on Lucy's iPhone in Safari. The Contacts screen is the default. The private password room remains accessible from Contacts or at /?room=1. Old invitation and contact-call links still open the call screen. Register usernames with 3–24 letters, numbers or underscore and distinct passwords of 8–128 characters. Use exact username search, accept requests, start a call, have the other person open Contacts and join. The browser may require a tap to grant microphone permission. Video can be enabled in the call UI after connecting. Incoming calls refresh every 3 seconds while the lobby is visible. Tap Answer then Join to allow Safari to activate the microphone. No background notifications yet.
 
 ## Backend design and limits
 The small directory is a SQLite Durable Object, not a separate paid D1 database. Account calls use randomly named independent Room Durable Objects. Only authenticated participants on their registered device may join. The existing shared password room is unchanged. No media is hosted or stored by the directory. Direct WebRTC is preferred; TURN is optional and not enabled by this update. Cloudflare free-tier limits still apply.
@@ -26,5 +30,6 @@ node tests/invites.mjs
 node tests/media.mjs
 node tests/pcm.mjs
 node tests/output.mjs
+node tests/account-call.mjs
 ```
 SQLite mock tests use Node's SQLite and fake WebSockets; they are not a live Workers deployment test. Browser and native device tests are still needed.

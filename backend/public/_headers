@@ -30,3 +30,17 @@
   Cache-Control: no-cache
 /manifest.json
   Cache-Control: no-cache
+/theme.js
+  Cache-Control: no-cache
+/sheets.js
+  Cache-Control: no-cache
+/call-ui.js
+  Cache-Control: no-cache
+/call.css
+  Cache-Control: no-cache
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+/icons/*
+  Cache-Control: public, max-age=604800
+/images/*
+  Cache-Control: public, max-age=604800
