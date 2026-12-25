@@ -21,10 +21,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle --no-daemon :app:assembleDebug
-      - run: cp app/build/outputs/apk/debug/app-debug.apk CaraTiempo-v0.1.0.apk
+      - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - run: cp app/build/outputs/apk/debug/app-debug.apk CaraTiempo-v0.1.1.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: CaraTiempo-v0.1.0
-          path: CaraTiempo-v0.1.0.apk
+          name: CaraTiempo-v0.1.1
+          path: CaraTiempo-v0.1.1.apk
       - run: gradle --no-daemon :app:lintDebug

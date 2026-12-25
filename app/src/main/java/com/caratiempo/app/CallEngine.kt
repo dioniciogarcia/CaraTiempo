@@ -40,6 +40,7 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
     private var reconnects=0
     private var requestInvite=true
     private var lastPong=0L
+    private val signalingGate=SignalingGate()
     private var epoch=0
     private var wantCamera=false
     private var restartCount=0
@@ -115,6 +116,7 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
     fun invite(){if(Calls.state.value.canInvite)send("invite")}
     private fun connect(){
         if(stopped)return
+        signalingGate.reset()
         socket=client.newWebSocket(Request.Builder().url(BASE.replace("https://","wss://")+"/socket").build(),object:WebSocketListener(){
             override fun onOpen(ws:WebSocket,response:Response){main.post{if(socket===ws&&!stopped){
                 lastPong=System.currentTimeMillis();send("join","password" to password,"deviceId" to Preferences.device(context),"mode" to "auto")
@@ -126,21 +128,25 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
     }
     private fun lost(ws:WebSocket){
         if(stopped||socket!==ws)return
-        socket=null;closePeer();lastPong=0
+        socket=null;signalingGate.reset();closePeer();lastPong=0
         if(reconnects++>=3){fail("Connection lost. Please call again.");return}
         requestInvite=true
         Calls.update{it.copy(status="Reconnecting…",connected=false,invite=null,canInvite=false)}
         main.postDelayed({connect()},1500L*reconnects)
     }
     private fun send(type:String,vararg fields:Pair<String,Any?>){
+        val activeSocket=socket?:return
+        if(!signalingGate.allowSend(type))return
         val j=JSONObject().put("type",type)
         fields.forEach{j.put(it.first,it.second)}
-        socket?.send(j.toString())
+        activeSocket.send(j.toString())
     }
     private fun handle(m:JSONObject){
         when(m.getString("type")){
             "pong"->lastPong=System.currentTimeMillis()
             "joined"->{
+                if(!signalingGate.acceptJoined())return
+                lastPong=System.currentTimeMillis()
                 reconnects=0;restartCount=0
                 val a=m.getJSONArray("iceServers")
                 servers=(0 until a.length()).flatMap{i->
@@ -284,7 +290,7 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
     private fun fail(message:String){stop(message);ended()}
     fun stop(message:String="Call ended"){
         if(stopped)return;stopped=true;main.removeCallbacksAndMessages(null)
-        send("leave");socket?.close(1000,"left");socket=null
+        send("leave");socket?.close(1000,"left");socket=null;signalingGate.reset()
         stopCamera();closePeer();audioTrack.dispose();audioSource.dispose();factory.dispose();adm.release()
         runCatching{audio.clearCommunicationDevice();audio.mode=oldMode}
         password="";client.dispatcher.executorService.shutdown();client.connectionPool.evictAll()
