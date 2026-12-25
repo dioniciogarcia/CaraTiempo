@@ -65,14 +65,17 @@ class MainActivity:ComponentActivity(){
         setContent{
             MaterialTheme(colorScheme=darkColorScheme(primary=Mint,onPrimary=Ink,background=Ink,surface=Panel,onSurface=Color.White,error=Red)){
                 val state by Calls.state.collectAsStateWithLifecycle()
+                var microphoneTest by remember{mutableStateOf(false)}
+                LaunchedEffect(state.active){if(state.active)microphoneTest=false}
                 Surface(Modifier.fillMaxSize(),color=Ink){
                     if(state.active)CallPage(state){startService(Intent(this,CallService::class.java).setAction("end"))}
-                    else Home(state.status,error,::dial)
+                    else if(microphoneTest)MicTestScreen{microphoneTest=false}
+                    else Home(state.status,error,::dial){microphoneTest=true}
                 }
             }
         }
     }
-    @Composable private fun Home(callStatus:String,permissionError:String,onCall:(Dial)->Unit){
+    @Composable private fun Home(callStatus:String,permissionError:String,onCall:(Dial)->Unit,onMicTest:()->Unit){
         val scope=rememberCoroutineScope()
         var token by remember{mutableStateOf(SecretStore.read(this,"account_session"))}
         var username by remember{mutableStateOf("")}
@@ -134,6 +137,7 @@ class MainActivity:ComponentActivity(){
                 TextButton(enabled=!busy,onClick={action{AccountApi.request("logout",token,JSONObject());SecretStore.clear(this@MainActivity,"account_session");token="";username="";friends=emptyList();incoming=emptyList()}}){Text("Sign out",fontSize=12.sp)}
                 Text("No incoming call alerts",color=Quiet,fontSize=10.sp)
             }
+            OutlinedButton(onClick=onMicTest,modifier=Modifier.fillMaxWidth()){Text("Test mic")}
             if(busy)CircularProgressIndicator(Modifier.size(24.dp),strokeWidth=2.dp)
             val info=permissionError.ifBlank{message.ifBlank{if(callStatus=="Ready")"" else callStatus}}
             if(info.isNotBlank())Text(info,color=Quiet,fontSize=12.sp,textAlign=TextAlign.Center)
