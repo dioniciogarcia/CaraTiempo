@@ -40,3 +40,10 @@ export async function keepOn(api,lang){if(notifyState()==='on')await subscribe(a
 export async function clearShown(){
  try{navigator.clearAppBadge?.().catch(()=>{});const reg=await navigator.serviceWorker?.getRegistration();for(const n of await reg?.getNotifications()||[])n.close()}catch{}
 }
+
+// Remove this browser's opt-in and local subscription even when logout cannot reach the server.
+export async function forgetNotifications(){
+ want(false);
+ await clearShown();
+ try{const reg=await navigator.serviceWorker?.getRegistration();const sub=await reg?.pushManager?.getSubscription();await sub?.unsubscribe()}catch{}
+}

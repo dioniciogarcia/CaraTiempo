@@ -1,4 +1,8 @@
-# CaraTiempo backend + browser v0.5.1
+# CaraTiempo backend + browser v0.5.2
+
+Account sign-out: the mobile Contacts header and Settings provide Sign out; desktop Settings retains Sign out. The local browser session and notification preference are removed immediately, and the old server session is revoked when reachable. If revocation fails, the browser tells the user. Existing accounts, passwords, contacts, Worker name and secrets are unchanged. No password recovery is enabled by this update.
+
+## v0.5.1
 
 Audio/video update: shared sending stream IDs and combined Opus/video playback. Video calls use Opus and adaptive WebRTC buffering; voice-only calls may negotiate PCM when both devices support it. Once either camera is enabled, Opus stays active until the room is left. The optional A/V estimate uses receiver playout timestamps where supported. Native Android currently uses Opus for all calls. Update both phone and website for the best interoperability.
 

@@ -1,7 +1,11 @@
 /* Contacts, sign-in and incoming calls */
 .account-shell{min-height:100dvh;max-width:600px;margin:0 auto;padding:calc(var(--top) + 10px) calc(20px + var(--right)) calc(32px + var(--bottom)) calc(20px + var(--left))}
 .account-header{display:flex;align-items:center;justify-content:space-between;min-height:48px}
-.account-header h1{font-size:34px;font-weight:800}
+.account-header h1{font-size:clamp(24px,7.3vw,34px);font-weight:800}
+.account-actions{align-items:center;gap:6px;flex:none}
+.account-actions.phone{display:flex}
+#quickLogout{font-size:14px;white-space:nowrap;min-height:44px;padding:0 4px}
+@media (min-width:1000px) and (min-height:501px){.account-actions.phone{display:none}}
 #me{width:44px;height:44px;border-radius:50%}#me .avatar{width:44px;height:44px;font-size:18px}
 .big-actions{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:18px}
 .big{display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;min-height:84px;padding:14px 16px;border-radius:22px;background:var(--surface);color:var(--ink);font-weight:600;font-size:16px;text-align:left;text-decoration:none;transition:transform .15s var(--ease)}
