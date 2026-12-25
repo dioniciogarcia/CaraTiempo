@@ -6,17 +6,15 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -127,47 +125,38 @@ private object AppUpdater {
     var busy by remember{mutableStateOf(false)}
     var percent by remember{mutableIntStateOf(-1)}
     var message by remember{mutableStateOf("")}
-    Spacer(Modifier.height(24.dp))
-    Text("App updates",fontSize=20.sp)
-    Text("Installed version ${BuildConfig.VERSION_NAME}")
-    Button(enabled=!busy,onClick={
-        busy=true;percent=-1;message="Checking GitHub…";release=null;file=null
-        scope.launch {
-            try {
-                release=AppUpdater.check()
-                message=release?.let{"Version ${it.tag} is available."}?:"You're up to date."
-            } catch(e:CancellationException){throw e}
-            catch(e:Exception){message=e.localizedMessage?:"Could not check for updates"}
-            finally{busy=false}
+    fun run(failed:String,block:suspend ()->Unit){
+        busy=true
+        scope.launch{
+            try{block()}catch(e:CancellationException){throw e}
+            catch(e:Exception){message=e.localizedMessage?:failed}
+            finally{busy=false;percent=-1}
         }
-    }){Text("Check for updates")}
-    release?.let { update ->
-        if(file==null)Button(enabled=!busy,onClick={
-            busy=true;percent=0;message="Downloading update…"
-            scope.launch{
-                try{file=AppUpdater.download(context,update){percent=it};message="Verified update ready to install."}
-                catch(e:CancellationException){throw e}
-                catch(e:Exception){message=e.localizedMessage?:"Download failed"}
-                finally{busy=false;percent=-1}
+    }
+    val update=release
+    val apk=file
+    UpdateRow(BuildConfig.VERSION_NAME,message,percent,busy,when{
+        update==null->"Check now"
+        apk==null->"Download (${(update.size+999_999)/1_000_000} MB)"
+        else->"Install"
+    }){
+        when{
+            update==null->{message="Checking for updates…";run("Could not check for updates"){
+                release=AppUpdater.check();message=release?.let{"Version ${it.tag.removePrefix("v")} is available"}?:"You're up to date"
+            }}
+            apk==null->{percent=0;message="Downloading…";run("Download failed"){
+                file=AppUpdater.download(context,update){percent=it};message="Checked and ready to install"
+            }}
+            else->run("Could not open installer"){
+                withContext(Dispatchers.IO){AppUpdater.verify(context,apk,update)}
+                message=if(AppUpdater.install(context,apk))"Confirm the update in Android" else "Allow installs from CaraTiempo, come back and tap Install again"
             }
-        }){Text("Download update (${(update.size+999_999)/1_000_000} MB)")}
-        file?.let { apk ->
-            Button(enabled=!busy,onClick={
-                busy=true
-                scope.launch {
-                    try {
-                        withContext(Dispatchers.IO){AppUpdater.verify(context,apk,update)}
-                        message=if(AppUpdater.install(context,apk))"Confirm the update in Android." else "Allow installs from CaraTiempo, return here and tap Install update again."
-                    }catch(e:CancellationException){throw e}
-                    catch(e:Exception){message=e.localizedMessage?:"Could not open installer"}
-                    finally{busy=false}
-                }
-            }){Text("Install update")}
         }
     }
-    if(percent>=0){
-        LinearProgressIndicator(progress={percent/100f},modifier=Modifier.fillMaxWidth())
-        Text("$percent%")
+}
+@Composable internal fun UpdateRow(version:String,message:String,percent:Int,busy:Boolean,action:String,onAction:()->Unit){
+    SettingRow(Icons.Outlined.FileDownload,"Version $version",if(percent>=0)"$message $percent%" else message.ifBlank{"App updates"},false){
+        TextAction(action,enabled=!busy,onClick=onAction)
     }
-    if(message.isNotBlank())Text(message)
+    if(percent>=0)LinearProgressIndicator(progress={percent/100f},modifier=Modifier.fillMaxWidth().padding(bottom=14.dp),color=LocalPalette.current.accent,trackColor=LocalPalette.current.track)
 }
