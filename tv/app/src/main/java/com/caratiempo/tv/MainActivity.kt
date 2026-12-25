@@ -73,14 +73,17 @@ class MainActivity:ComponentActivity(){
         setContent{
             MaterialTheme(colorScheme=darkColorScheme(primary=Mint,onPrimary=Ink,background=Ink,surface=Panel,onSurface=Color.White,error=Red)){
                 val state by Calls.state.collectAsStateWithLifecycle()
+                var microphoneTest by remember{mutableStateOf(false)}
+                LaunchedEffect(state.active){if(state.active)microphoneTest=false}
                 Surface(Modifier.fillMaxSize(),color=Ink){
                     if(state.active)CallPage(state){startService(Intent(this,CallService::class.java).setAction("end"))}
-                    else Home(state.status,error,::dial)
+                    else if(microphoneTest)MicTestScreen{microphoneTest=false}
+                    else Home(state.status,error,::dial){microphoneTest=true}
                 }
             }
         }
     }
-    @Composable private fun Home(callStatus:String,permissionError:String,onCall:(Dial)->Unit){
+    @Composable private fun Home(callStatus:String,permissionError:String,onCall:(Dial)->Unit,onMicTest:()->Unit){
         val scope=rememberCoroutineScope()
         var token by remember{mutableStateOf(SecretStore.read(this,"account_session"))}
         var username by remember{mutableStateOf("")}
@@ -126,6 +129,7 @@ class MainActivity:ComponentActivity(){
                 Text("CaraTiempo",fontWeight=FontWeight.SemiBold,fontSize=36.sp,color=Mint)
                 Text("Voice calls",fontSize=23.sp,color=Color.White)
                 Text("Direct, encrypted audio with your contacts.",fontSize=16.sp,color=Quiet)
+                TvButton("Microphone test",Modifier.fillMaxWidth(),onClick=onMicTest)
                 Spacer(Modifier.weight(1f))
                 Text("Connect a compatible headset or microphone in your TV’s settings.",fontSize=14.sp,color=Quiet)
                 val diagnostic=CallDiagnostics.report(this@MainActivity)

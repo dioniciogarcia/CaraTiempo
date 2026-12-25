@@ -14,7 +14,14 @@ export function openFrame(url,{call=false,closed=null}={}){
  isCall=call;whenClosed=closed;
  frame=document.createElement('iframe');frame.className='screen';frame.title='CaraTiempo';
  frame.allow='microphone; camera; autoplay; fullscreen; screen-wake-lock; speaker-selection';
- frame.src=url;frame.addEventListener('load',()=>frame?.focus(),{once:true});
+ frame.src=url;
+ const mine=frame;
+ frame.addEventListener('load',()=>{
+  if(frame!==mine)return;
+  // A link back to Contacts, on whatever page is inside, simply closes it.
+  try{mine.contentDocument.addEventListener('click',e=>{if(e.target.closest?.('a[href="/accounts"]')){e.preventDefault();closeFrame()}})}catch{}
+  mine.focus();
+ });
  document.body.append(frame);document.documentElement.classList.add('always-dark');window.ctTheme.apply();
  // One history step, so the phone's Back button closes this screen instead of leaving CaraTiempo.
  if(!history.state?.ctFrame)history.pushState({ctFrame:true},'');

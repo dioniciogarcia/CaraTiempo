@@ -90,6 +90,7 @@ class MainActivity:ComponentActivity(){
                 val account=remember{AccountState(applicationContext,scope)}
                 val dark=LocalPalette.current.dark
                 var settings by rememberSaveable{mutableStateOf(false)}
+                var microphoneTest by remember{mutableStateOf(false)}
                 var updating by rememberSaveable{mutableStateOf(false)}
                 val update by Updates.step.collectAsStateWithLifecycle()
                 val question by Updates.question.collectAsStateWithLifecycle()
@@ -109,7 +110,7 @@ class MainActivity:ComponentActivity(){
                 LaunchedEffect(account.token,state.active,owner){
                     if(!state.active)owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED){account.poll()}
                 }
-                LaunchedEffect(state.active){if(state.active){sheet=Sheet.NONE;removing=null;settings=false;updating=false}}
+                LaunchedEffect(state.active){if(state.active){sheet=Sheet.NONE;removing=null;settings=false;updating=false;microphoneTest=false}}
                 LaunchedEffect(state.active,owner){
                     if(!state.active)owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){Updates.resumed(this@MainActivity);Updates.checkQuietly(this@MainActivity)}
                 }
@@ -121,7 +122,7 @@ class MainActivity:ComponentActivity(){
                 }
                 LaunchedEffect(question){question?.let{Updates.question.value=null;runCatching{startActivity(it)}}}
                 LaunchedEffect(Unit){if(Updates.justUpdated(this@MainActivity))account.message="CaraTiempo is updated to ${BuildConfig.VERSION_NAME}."}
-                LaunchedEffect(ringing){if(ringing!=null){sheet=Sheet.NONE;removing=null}}
+                LaunchedEffect(ringing){if(ringing!=null){sheet=Sheet.NONE;removing=null;microphoneTest=false}}
                 LaunchedEffect(settings,account.token){
                     if(settings&&account.token.isNotEmpty()){while(account.busy)delay(100);account.loadDevices()}
                 }
@@ -165,6 +166,7 @@ class MainActivity:ComponentActivity(){
                                 cancel={Updates.cancel()},install={Updates.install(this@MainActivity)},
                                 allow={runCatching{startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:$packageName")))}}))
                         }
+                        microphoneTest->MicTestScreen{microphoneTest=false}
                         settings->{
                             BackHandler{settings=false}
                             var wifi by remember{mutableStateOf(Preferences.quality(this@MainActivity,true))}
@@ -172,7 +174,7 @@ class MainActivity:ComponentActivity(){
                             SettingsScreen(account.username,account.devices,wifi,mobile,roomPassword.isNotEmpty(),account.busy,account.message,{account.message=""},{settings=false},
                                 onSignOut={account.signOut()},onRemoveDevice={account.removeDevice(it)},
                                 onQuality={onWifi,q->Preferences.setQuality(this@MainActivity,onWifi,q);if(onWifi)wifi=q else mobile=q},
-                                onForgetRoom={SecretStore.clear(this@MainActivity);roomPassword=""}){UpdateRow(update,BuildConfig.VERSION_NAME,openUpdate)}
+                                onForgetRoom={SecretStore.clear(this@MainActivity);roomPassword=""},onMicTest={microphoneTest=true}){UpdateRow(update,BuildConfig.VERSION_NAME,openUpdate)}
                         }
                         signedOut->SignInScreen(account.busy,notice,onSubmit={name,password,create->account.signIn(name,password,create){}},onModeChange=dismiss,onLink={sheet=Sheet.LINK},onSettings={settings=true})
                         else->HomeScreen(account.username,account.people,if(sheet==Sheet.ADD)"" else notice,account.busy,dismiss,onSettings={settings=true},onLink={sheet=Sheet.LINK},

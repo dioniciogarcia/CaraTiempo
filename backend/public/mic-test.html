@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CaraTiempo · Microphone test</title><script src="/theme.js?v=70"></script>
+<link rel="stylesheet" href="/style.css?v=70"><link rel="stylesheet" href="/accounts.css?v=70"><link rel="stylesheet" href="/mic-test.css?v=1">
+</head><body class="contacts-page"><main class="account-shell">
+<header class="account-header"><h1>CaraTiempo</h1><a class="text" href="/accounts" id="back">Back</a></header>
+<section class="group mic-test">
+<h2 id="title">Microphone test</h2>
+<p id="status" role="status" aria-live="polite">Press Record and speak normally.</p>
+<meter id="level" value="0" min="0" max="1" aria-label="Microphone level"></meter>
+<p id="input">Microphone: Not tested</p>
+<label for="source" id="sourceLabel">Microphone input</label><select id="source"><option value="">System default</option></select>
+<button id="record" class="pill wide" type="button">Record 5 sec</button>
+<button id="stop" class="pill quiet wide" type="button" disabled>Stop</button>
+<audio id="sample" controls hidden></audio>
+<p class="hint" id="privacy">Private · audio stays in this tab and is discarded when you leave.</p>
+</section></main><script type="module" src="/mic-test.js?v=1"></script></body></html>
