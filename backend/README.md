@@ -1,11 +1,13 @@
-# CaraTiempo backend + browser v0.2.0
+# CaraTiempo backend + browser v0.2.1
+
+Hotfix: return to Contacts automatically after a contact call ends, refresh the foreground browser inbox every five seconds, and accept eight-character account passwords. Existing accounts, passwords and Cloudflare secrets are preserved.
 
 This replaces the website v0.4.0 using the same private-voice-room Worker. Existing ROOM_PASSWORD and private invite links are retained. The new SQLite Durable Object (Accounts) is added with migration v2; do not remove existing migration v1 or change the Worker name. Deploy outside an active call.
 
 ## Windows
 Extract the website ZIP, close active calls, then double-click UPDATE.cmd. The script runs npm install, wrangler deploy, and checks for ACCOUNT_PEPPER; it generates a random secret only if it is absent. If it cannot inspect secrets it stops rather than overwriting the secret. If setup fails, send the errors, do not rotate ACCOUNT_PEPPER. Keep all existing secrets (ROOM_PASSWORD, optional TURN).
 
-Open https://private-voice-room.dioniciogarcia.workers.dev/accounts.html on Lucy's iPhone in Safari. Existing website URL still works for the private room. Register usernames with 3–24 letters, numbers or underscore and distinct passwords of 12–128 characters. Use exact username search, accept requests, start a call, have the other person open Contacts and join. The browser may require a tap to grant microphone permission. Video can be enabled in the call UI after connecting. Incoming calls refresh every 12 seconds while the lobby is visible. No background notifications yet.
+Open https://private-voice-room.dioniciogarcia.workers.dev/accounts.html on Lucy's iPhone in Safari. Existing website URL still works for the private room. Register usernames with 3–24 letters, numbers or underscore and distinct passwords of 8–128 characters. Use exact username search, accept requests, start a call, have the other person open Contacts and join. The browser may require a tap to grant microphone permission. Video can be enabled in the call UI after connecting. Incoming calls refresh every 5 seconds while the lobby is visible. No background notifications yet.
 
 ## Backend design and limits
 The small directory is a SQLite Durable Object, not a separate paid D1 database. Account calls use randomly named independent Room Durable Objects. Only authenticated participants on their registered device may join. The existing shared password room is unchanged. No media is hosted or stored by the directory. Direct WebRTC is preferred; TURN is optional and not enabled by this update. Cloudflare free-tier limits still apply.

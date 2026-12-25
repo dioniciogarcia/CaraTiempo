@@ -1,10 +1,12 @@
-# CaraTiempo v0.2.0 — account/contact preview
+# CaraTiempo v0.2.1 — account/contact preview
 
-New in v0.2.0: register/sign in with username and password, exact username search, incoming/outgoing friend requests, separate authenticated contact calls, foreground call inbox, device registration/revocation. Existing private room and passwordless invite link remain available.
+Hotfix: return to Contacts automatically after a contact call ends, refresh the foreground browser inbox every five seconds, and accept eight-character account passwords. Existing accounts, passwords and Cloudflare secrets are preserved.
+
+New in v0.2.1: register/sign in with username and password, exact username search, incoming/outgoing friend requests, separate authenticated contact calls, foreground call inbox, device registration/revocation. Existing private room and passwordless invite link remain available.
 
 **First update the website** using the `backend/` folder or Website ZIP from the Actions artifact. Double-click UPDATE.cmd to deploy the new SQLite-backed account directory and set up the one-time secret. Do not rotate ACCOUNT_PEPPER. See backend/README.md. No separate D1 database needed.
 
-Then install the v0.2.0 APK from Actions. Create accounts on Android and/or at https://private-voice-room.dioniciogarcia.workers.dev/accounts.html. Search for exact usernames, send/accept requests, call and join from the foreground contacts list. On iPhone Safari, video can be enabled manually after connection. The old private-room workflow remains under Private room / share link.
+Then install the v0.2.1 APK from Actions. Create accounts on Android and/or at https://private-voice-room.dioniciogarcia.workers.dev/accounts.html. Search for exact usernames, send/accept requests, call and join from the foreground contacts list. On iPhone Safari, video can be enabled manually after connection. The old private-room workflow remains under Private room / share link.
 
 Not yet implemented: background push notifications, call Handoff, Wear OS, Android TV and Windows. Registered devices are the Handoff foundation. Native and Cloudflare deployment still need physical/live testing.
 
@@ -20,7 +22,7 @@ First deploy the new backend website ZIP using UPDATE.cmd. Keep the existing Wor
 ### GitHub Actions (recommended on Windows, no local Android Studio needed)
 1. Open the existing CaraTiempo repository.
 2. Go to Actions > Build Android APK > Run workflow (or push to main).
-3. After the workflow succeeds, download the artifact CaraTiempo-v0.2.0 and extract CaraTiempo-v0.2.0.apk. Artifacts are debug-signed. GitHub-hosted debug signing keys can change across builds; until a stable signing key is configured, uninstall/reinstall may be necessary, clearing settings.
+3. After the workflow succeeds, download the artifact CaraTiempo-v0.2.1 and extract CaraTiempo-v0.2.1.apk. Artifacts are debug-signed. GitHub-hosted debug signing keys can change across builds; until a stable signing key is configured, uninstall/reinstall may be necessary, clearing settings.
 
 ### Local alternative
 Install Android Studio and use its SDK Manager to install Android SDK Platform 35 and Build Tools 35.0.0. Install JDK 17 and Gradle 8.9 (or use Android Studio's Gradle integration with Gradle 8.9). Open this folder as a project; sync Gradle. Build > Build APK(s), or run gradle :app:assembleDebug. APK path: app/build/outputs/apk/debug/app-debug.apk.

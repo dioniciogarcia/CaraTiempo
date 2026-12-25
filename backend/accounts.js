@@ -81,7 +81,7 @@ export class Accounts {
       if(method!=='POST')return error('Method not allowed',405);
       const signup=path.endsWith('register'), name=username(body.username), password=body.password;
       const device=body.deviceId, deviceName=typeof body.deviceName==='string'?body.deviceName.trim().slice(0,60):'Unknown device';
-      if(!nameOK(name)||typeof password!=='string'||password.length<12||password.length>128||!uuid(device))return error('Use a 3–24 character username (letters, numbers, underscore) and a 12–128 character password.');
+      if(!nameOK(name)||typeof password!=='string'||password.length<8||password.length>128||!uuid(device))return error('Use a 3–24 character username (letters, numbers, underscore) and a 8–128 character password.');
       this.run('DELETE FROM rates WHERE until_ms<?',now);
       this.run('DELETE FROM sessions WHERE expires<?',now);
       if(!this.rate('ip:'+ip,30,600000)||!this.rate('name:'+name,12,600000)||(signup&&!this.rate('signup:'+ip,5,DAY)))return error('Too many attempts. Try again later.',429);
@@ -136,6 +136,13 @@ export class Accounts {
     }
     if(path==='/api/calls'&&method==='GET'){
       return json({calls:this.rows('SELECT c.id,c.video,c.created,u.username FROM calls c JOIN users u ON c.caller=u.id WHERE c.callee=? AND c.ended=0 AND c.accepted=0 AND c.created>? AND c.expires>? ORDER BY c.created DESC LIMIT 20',id,now-RING_LIFE,now)});
+    }
+    if(path==='/api/calls/status'&&method==='GET'){
+      const callId=new URL(req.url).searchParams.get('id');
+      if(!uuid(callId))return error('Invalid call');
+      const room=this.row('SELECT * FROM calls WHERE id=?',callId);
+      if(!room||![room.caller,room.callee].includes(id))return error('Call unavailable',404);
+      return json({active:!room.ended&&room.expires>now&&(room.accepted===1||room.created>now-RING_LIFE)});
     }
     if(path==='/api/calls/create'&&method==='POST'){
       const other=body.id;if(!uuid(other)||this.relationship(id,other)?.status!=='accepted')return error('Only accepted contacts can be called',403);

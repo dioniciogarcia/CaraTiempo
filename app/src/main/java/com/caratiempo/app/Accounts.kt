@@ -12,7 +12,7 @@ import org.json.JSONObject
 import org.json.JSONArray
 import java.util.concurrent.TimeUnit
 
-internal data class CallLaunch(val credential:String,val video:Boolean,val room:String="",val name:String="Lucy")
+internal data class CallLaunch(val credential:String,val video:Boolean,val room:String="",val name:String="Private Room")
 internal class AccountError(message:String,val status:Int):Exception(message)
 internal object AccountApi {
     private val client=OkHttpClient.Builder().callTimeout(20,TimeUnit.SECONDS).followRedirects(false).build()

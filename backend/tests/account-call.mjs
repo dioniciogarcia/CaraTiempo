@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {createAccountCallLifecycle} from '../public/account-call.js';
+const redirects=[],results=[],calls=[];
+let reply=()=>new Response(JSON.stringify({active:true}));
+const make=(id='123')=>createAccountCallLifecycle({roomId:id,token:'test',navigate:u=>redirects.push(u),storeMessage:m=>results.push(m),fetcher:async(u,o)=>{calls.push([u,o]);return reply()}});
+const legacy=make('');assert.equal(legacy.returnToContacts(),false);assert.equal(await legacy.available(),true);assert.equal(redirects.length,0);
+let life=make();assert.equal(await life.available(),true);
+reply=()=>new Response(JSON.stringify({active:false}));assert.equal(await life.available(),false);
+assert.equal(life.returnToContacts(),true);assert.equal(life.returnToContacts(),false);assert.deepEqual(redirects,['/accounts.html']);
+life=make('456');reply=()=>new Response('',{status:404});assert.equal(await life.available(),false);life.returnToContacts('micError');assert.equal(results.at(-1),'micError');
+life=make('789');reply=()=>{throw Error('temporary network failure')};assert.equal(await life.available(),true);
+reply=()=>new Response('{}');await life.finishWithoutSocket();assert.equal(calls.at(-1)[0],'/api/calls/end');assert.equal(JSON.parse(calls.at(-1)[1].body).id,'789');
+console.log('Contact call lifecycle passed: legacy room unchanged, terminal call return, stale call detection, temporary disconnect recovery and hang-up fallback.');

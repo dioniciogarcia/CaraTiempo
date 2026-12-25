@@ -25,7 +25,7 @@ class CallService:Service(){
                 .addAction(Notification.Action.Builder(null,"End call",end).build()).build()
             startForeground(1,note,ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or (if(cameraAllowed)ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA else 0))
             val engine=CallEngine(applicationContext){stopSelf()}
-            Calls.engine=engine;engine.start(pass,intent.getBooleanExtra("video",false)&&cameraAllowed,intent.getStringExtra("room").orEmpty(),intent.getStringExtra("name")?:"Lucy")
+            Calls.engine=engine;engine.start(pass,intent.getBooleanExtra("video",false)&&cameraAllowed,intent.getStringExtra("room").orEmpty(),intent.getStringExtra("name")?:"Private Room")
         }catch(e:Exception){Calls.engine?.stop("Could not start call. Check permissions.");Calls.state.value=CallState(status="Could not start call. Check permissions.");stopSelf()}
         return START_NOT_STICKY
     }

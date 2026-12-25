@@ -115,7 +115,7 @@ class MainActivity:ComponentActivity(){
                     val url=state.invite
                     if(url!=null&&state.active){
                         Calls.update{it.copy(invite=null)}
-                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,"Join my private call: "+url),"Invite Lucy"))
+                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,"Join my private call: "+url),"Share private invite"))
                     }
                 }
                 Surface(modifier=Modifier.fillMaxSize(),color=Ink){
@@ -141,13 +141,13 @@ class MainActivity:ComponentActivity(){
                         } else {
                             TextButton(onClick={legacy=false}){Text("Back to contacts")}
                             Spacer(Modifier.height(32.dp))
-                            Text("Private calls",color=Quiet,fontSize=14.sp)
+                            Text("Invite anyone by link",color=Quiet,fontSize=14.sp)
                             Spacer(Modifier.height(14.dp))
                             Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(26.dp),modifier=Modifier.fillMaxWidth(),border=BorderStroke(1.dp,Color(0xFF252B35))){
                                 Column(Modifier.padding(24.dp).fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
                                     Spacer(Modifier.height(4.dp))
-                                    Avatar("L",96)
-                                    Spacer(Modifier.height(16.dp));Text("Lucy",fontSize=30.sp,fontWeight=FontWeight.SemiBold)
+                                    Box(Modifier.size(96.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF294C48),Color(0xFF142A2C)))),contentAlignment=Alignment.Center){Icon(Icons.Rounded.Lock,"Private room",tint=Mint,modifier=Modifier.size(42.dp))}
+                                    Spacer(Modifier.height(16.dp));Text("Private Room",fontSize=30.sp,fontWeight=FontWeight.SemiBold)
                                     Text("Invite by private link",color=Quiet,fontSize=14.sp)
                                     Spacer(Modifier.height(26.dp))
                                     Button(onClick={video=false;showPassword=true},modifier=Modifier.fillMaxWidth().height(56.dp),shape=RoundedCornerShape(17.dp)){
@@ -170,7 +170,7 @@ class MainActivity:ComponentActivity(){
                     }
                 }
                 if(showPassword)AlertDialog(onDismissRequest={showPassword=false},title={Text("Open your room")},text={
-                    Column{Text("Enter your existing room password. Lucy won't need it.");Spacer(Modifier.height(12.dp));OutlinedTextField(value=password,onValueChange={password=it},label={Text("Room password")},singleLine=true,visualTransformation=PasswordVisualTransformation());Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked=rememberPassword,onCheckedChange={rememberPassword=it});Text("Remember on this phone")}}
+                    Column{Text("Enter your existing room password. Guests won't need it.");Spacer(Modifier.height(12.dp));OutlinedTextField(value=password,onValueChange={password=it},label={Text("Room password")},singleLine=true,visualTransformation=PasswordVisualTransformation());Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked=rememberPassword,onCheckedChange={rememberPassword=it});Text("Remember on this phone")}}
                 },confirmButton={TextButton(enabled=password.isNotBlank(),onClick={showPassword=false;settings=false;if(rememberPassword)SecretStore.save(this@MainActivity,password)else SecretStore.clear(this@MainActivity);start(CallLaunch(password,video));if(!rememberPassword)password=""}){Text("Continue")}},dismissButton={TextButton(onClick={showPassword=false}){Text("Cancel")}})
             }
         }

@@ -1,18 +1,24 @@
 const $=id=>document.getElementById(id);
 document.documentElement.dataset.theme='dark';
 let token=sessionStorage.getItem('ct.token')||'';
+const callResult=sessionStorage.getItem('ct.callResult');sessionStorage.removeItem('ct.callResult');
+if(callResult)$('message').textContent=({micError:'Microphone unavailable. Check permissions and try again.',micLost:'Microphone disconnected.',accountInvalid:'Call unavailable. Please try again.',deviceBusy:'Already in this call on another device.',replaced:'Call opened on another device.',expired:'Call ended or expired.',full:'Call is full.',joinError:'Could not join the call.',relayError:'Relay unavailable.'})[callResult]||'Call ended.';
 let device;
 try{device=JSON.parse(localStorage.getItem('vr2.browserId'))}catch{}
 if(!/^[0-9a-f-]{36}$/i.test(device||'')){device=crypto.randomUUID();localStorage.setItem('vr2.browserId',JSON.stringify(device))}
-let create=false,busy=false,sequence=0;
+let create=false,busy=false,polling=false,sequence=0;
 async function api(path,body){
-  const response=await fetch('/api/'+path,{method:body?'POST':'GET',headers:{...(body?{'Content-Type':'application/json'}:{}),...(token?{'Authorization':'Bearer '+token}:{})},...(body?{body:JSON.stringify(body)}:{})});
+  const credential=token;
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+  let response;
+  try{response=await fetch('/api/'+path,{method:body?'POST':'GET',headers:{...(body?{'Content-Type':'application/json'}:{}),...(credential?{'Authorization':'Bearer '+credential}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:controller.signal})}
+  finally{clearTimeout(timer)}
   const data=await response.json().catch(()=>({}));
-  if(!response.ok){if(response.status===401&&token)clear();throw Error(data.error||'Account service unavailable')}
+  if(!response.ok){if(response.status===401&&credential&&token===credential)clear();throw Error(data.error||'Account service unavailable')}
   return data;
 }
 function clear(){token='';sessionStorage.removeItem('ct.token');$('login').hidden=false;$('lobby').hidden=true;sequence++}
-async function action(fn){if(busy)return;busy=true;$('message').textContent='';try{await fn()}catch(e){$('message').textContent=e.message||'Connection failed'}finally{busy=false}}
+async function action(fn){if(busy)return;busy=true;sequence++;$('message').textContent='';try{await fn()}catch(e){$('message').textContent=e.message||'Connection failed'}finally{busy=false}}
 function button(label,fn,secondary=false){const e=document.createElement('button');e.type='button';e.textContent=label;e.className='compact'+(secondary?' secondary':'');e.onclick=()=>action(fn);return e}
 function section(parent,title){const e=document.createElement('h2');e.textContent=title;parent.append(e)}
 function contact(parent,label){const card=document.createElement('div');card.className='contact';const name=document.createElement('h3');name.textContent=label;card.append(name);const row=document.createElement('div');row.className='account-row';card.append(row);parent.append(card);return row}
@@ -45,6 +51,12 @@ $('refresh').onclick=()=>action(refresh);
 async function renderDevices(){const data=await api('devices');const list=$('deviceList');list.replaceChildren();for(const d of data.devices){const row=contact(list,d.name+(d.id===data.current?' · This device':''));if(d.id!==data.current)row.append(button('Remove',async()=>{await api('devices/revoke',{id:d.id});await renderDevices()},true))}}
 $('devices').onclick=()=>action(renderDevices);
 $('logout').onclick=()=>action(async()=>{await api('logout',{});clear()});
-if(token)action(refresh);
-setInterval(()=>{if(token&&!busy&&document.visibilityState==='visible')action(refresh)},12000);
-document.addEventListener('visibilitychange',()=>{if(token&&document.visibilityState==='visible')action(refresh)});
+async function poll(){
+ if(!token||busy||polling||document.visibilityState!=='visible')return;
+ polling=true;
+ try{await refresh()}catch(e){$('message').textContent=e.message||'Connection failed'}finally{polling=false}
+}
+if(token)poll();
+setInterval(poll,5000);
+document.addEventListener('visibilitychange',poll);
+window.addEventListener('pageshow',poll);

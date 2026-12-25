@@ -1,3 +1,4 @@
+import {createAccountCallLifecycle} from './account-call.js?v=51';
 import {RawAudio} from './pcm.js?v=31';
 import {VIDEO_PROFILES,opusSDP,preferCodec,capSender,cameraConstraints,bitrateDelta,tuneCamera,speakerMicId} from './media.js?v=31';
 import {outputOptions,setOutput} from './output.js';
@@ -15,6 +16,7 @@ const roomParam=new URLSearchParams(location.search).get('call')||'';
 const accountRoom=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(roomParam)?roomParam:'';
 const accountToken=accountRoom?sessionStorage.getItem('ct.token')||'':'';
 const accountCall=!!accountRoom;
+const callLifecycle=createAccountCallLifecycle({roomId:accountRoom,token:accountToken,navigate:url=>location.replace(url),storeMessage:msg=>{try{sessionStorage.setItem('ct.callResult',msg)}catch{}}});
 if(accountCall&&!accountToken)location.replace('/accounts.html');
 try{
  const fromLink=new URLSearchParams(location.hash.slice(1)).get('invite');
@@ -145,7 +147,8 @@ async function updateWake(){
 }
 $('wake').addEventListener('change',updateWake);
 document.addEventListener('visibilitychange',()=>{updateWake();if(document.visibilityState==='visible'&&active){if(ws?.readyState===1){lastPong=Date.now();send({type:'ping'});if(pc?.connectionState==='disconnected')requestRestart()}else if(!ws||ws.readyState===3)scheduleRetry(0)}});
-window.addEventListener('pagehide',()=>{if(active||joining)leave()});
+window.addEventListener('pagehide',()=>{if(active||joining)leave('left',false)});
+window.addEventListener('pageshow',e=>{if(e.persisted&&accountCall)checkAccountRoom()});
 window.addEventListener('online',()=>{if(active&&(!ws||ws.readyState===3))scheduleRetry(0)});
 function send(m){if(ws?.readyState===1)ws.send(JSON.stringify(m))}
 function videoSender(){return videoTransceiver?.sender}
@@ -196,12 +199,21 @@ $('preview').onclick=()=>{previewHidden=!previewHidden;renderMedia()};
 $('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if($('videoStage').requestFullscreen)await $('videoStage').requestFullscreen();else if($('remoteVideo').webkitEnterFullscreen&&remoteVideoTrack)$('remoteVideo').webkitEnterFullscreen();else throw Error()}catch{videoNote='fullscreenUnavailable';renderMedia()}};
 function resetStats(){measures={min:Infinity,max:0,sum:0,n:0};lastIn=null;lastMedia={};rawLast=null;for(const id of ['rtt','jitter','loss','min','avg','max','audioBuffer','audioRateActual','videoTx','videoRx','bufferTargetActual','pcmHealthActual','cameraActual','qualityReason','encoderActual','availableRateActual'])$(id).textContent='—';route='unknownRoute';grade='';$('remoteLevel').style.width='0%';$('localLevel').style.width='0%';$('orb').classList.remove('speaking')}
 function closePeer(){raw?.resetPair();audioMode='opus';opusRemote=null;remoteVideoTrack=null;receivedVideoTrack=null;remoteCameraOn=null;videoTransceiver=null;$('remoteVideo').srcObject=null;renderMedia();restartPending=false;clearTimeout(dropTimer);const p=pc;pc=null;pair=null;queued=[];connected=false;if(p){p.onconnectionstatechange=null;p.oniceconnectionstatechange=null;p.close()}$('remote').srcObject=null;$('enableAudio').hidden=true;resetStats()}
-function leave(msg='left'){
+// Contact calls are one-shot rooms, unlike the reusable password room.
+async function checkAccountRoom(){
+ if(accountCall&&!(await callLifecycle.available()))leave('callEnded');
+}
+function leave(msg='left',navigate=true){
  if(msg==='left'&&invite){try{sessionStorage.removeItem('vr.invite')}catch{}invite='';$('passwordFields').hidden=false;$('password').required=true;$('inviteHint').hidden=true;}
+ // If the socket is already gone, still finish a deliberate account hang-up.
+ if(accountCall&&msg==='left'&&ws?.readyState!==1){
+  callLifecycle.finishWithoutSocket();
+ }
  active=false;joining=false;resetOnJoin=false;clearTimeout(retryTimer);clearTimeout(joinTimer);clearTimeout(dropTimer);const socket=ws;if(socket?.readyState===1)try{socket.send(JSON.stringify({type:'leave'}))}catch{}ws=null;socket?.close();
  stopCamera();raw?.close();raw=null;closePeer();videoNote='';renderMedia();stream?.getTracks().forEach(track=>track.stop());stream=null;pass='';started=0;attempt=0;restarts=0;muted=false;
  $('duration').textContent='00:00';$('setup').hidden=false;$('call').hidden=true;$('join').disabled=false;$('config').disabled=false;
  updateWake();setState('idle',msg);
+ if(navigate&&accountCall)callLifecycle.returnToContacts(msg);
 }
 async function playRemote(){try{await $('remote').play();$('enableAudio').hidden=true}catch{$('enableAudio').hidden=false}}
 $('enableAudio').onclick=playRemote;
@@ -290,7 +302,13 @@ function connect(){
  chain=Promise.resolve();lastPong=0;pingAt=0;joinTimer=setTimeout(()=>{if(socket===ws)socket.close()},14000);
  socket.onopen=()=>{if(socket===ws&&active){const reset=resetOnJoin;resetOnJoin=false;send({type:'join',...(accountCall?{accountToken}:invite?{invite}:{password:pass,reset}),mode:config.mode,deviceId})}};
  socket.onmessage=e=>{chain=chain.then(()=>socket===ws&&active?handle(JSON.parse(e.data)):null).catch(()=>{if(socket===ws&&active){setState('reconnect','joinError');socket.close()}})};
- socket.onclose=e=>{if(socket!==ws||!active)return;if(e.code===4001||e.code===4002){leave(e.code===4001?'replaced':'expired');return}clearTimeout(joinTimer);ws=null;closePeer();setState('reconnect','reconnectMsg');scheduleRetry(Math.min(15000,1000*2**Math.min(attempt++,4)))};
+ socket.onclose=async e=>{
+  if(socket!==ws||!active)return;
+  if(e.code===4001||e.code===4002||e.code===1008){leave(e.code===4001?'replaced':'expired');return}
+  clearTimeout(joinTimer);ws=null;closePeer();setState('reconnect','reconnectMsg');
+  if(accountCall&&!(await callLifecycle.available())){if(active&&!ws)leave('callEnded');return}
+  if(active&&!ws)scheduleRetry(Math.min(15000,1000*2**Math.min(attempt++,4)));
+ };
  socket.onerror=()=>{};
 }
 $('setup').onsubmit=async e=>{
@@ -405,3 +423,5 @@ setInterval(async()=>{
  }catch{}finally{statsBusy=false}
 },1000);
 if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+
+if(accountCall)checkAccountRoom();

@@ -71,8 +71,8 @@ import org.json.JSONObject
         if(token.isEmpty()){
             Text(if(create)"Create your account" else "Welcome back",style=MaterialTheme.typography.headlineSmall)
             OutlinedTextField(username,{username=it.trim()},label={Text("Username")},singleLine=true,modifier=Modifier.fillMaxWidth())
-            OutlinedTextField(password,{password=it},label={Text("Password (12+ characters)")},singleLine=true,visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
-            Button(enabled=!busy&&username.length>=3&&password.length>=12,modifier=Modifier.fillMaxWidth(),onClick={
+            OutlinedTextField(password,{password=it},label={Text("Password (8+ characters)")},singleLine=true,visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
+            Button(enabled=!busy&&username.length>=3&&password.length>=8,modifier=Modifier.fillMaxWidth(),onClick={
                 action{
                     val response=AccountApi.login(context,username,password,create)
                     val credential=response.getString("token")

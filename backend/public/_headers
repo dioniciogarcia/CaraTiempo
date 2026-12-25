@@ -19,3 +19,6 @@
   Cache-Control: no-cache
 /accounts.css
   Cache-Control: no-cache
+
+/account-call.js
+  Cache-Control: no-cache
