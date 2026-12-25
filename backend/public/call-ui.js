@@ -1,12 +1,14 @@
 // Presentation only: panels, the tap that hides controls, and the movable own picture.
 // The call itself lives in app.js and never depends on this file.
-import {openSheet} from './sheets.js?v=70';
+import {openSheet} from './sheets.js?v=80';
 const $=id=>document.getElementById(id),body=document.body,shell=$('shell'),box=$('localBox');
 
+let host=null;try{if(window.parent!==window)host=window.parent.ctShell||null}catch{}
+if(host)$('back').addEventListener('click',e=>{e.preventDefault();host.close()});
 // Settings opened from Contacts returns there; opened from a call it just closes.
 if(new URLSearchParams(location.search).get('view')==='settings'){
  body.classList.add('settings-only');openSheet('settings');
- $('settings').addEventListener('close',()=>{if(history.length>1&&document.referrer.startsWith(location.origin))history.back();else location.replace('/accounts')});
+ $('settings').addEventListener('close',()=>{if(host)host.close();else if(history.length>1&&document.referrer.startsWith(location.origin))history.back();else location.replace('/accounts')});
 }
 if(!document.fullscreenEnabled)$('fullscreen').hidden=true;
 

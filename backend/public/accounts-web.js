@@ -1,16 +1,26 @@
-import {openSheet,closeSheet,closeAll} from './sheets.js?v=70';
+import {openSheet,closeSheet,closeAll} from './sheets.js?v=80';
+import {openFrame,closeFrame,frameOpen,callOpen} from './shell.js?v=80';
+import {startRinging,stopRinging} from './ringer.js?v=80';
+import {notifyState,turnOn,turnOff,keepOn,clearShown,startWorker} from './notify.js?v=80';
 const $=id=>document.getElementById(id);
 const strings={
  en:{signInSub:'Sign in to call your contacts',createSub:'Create your account',username:'Username',password:'Password',newPassword:'New password (8 or more characters)',passwordHint:"A lost password can't be recovered yet.",showPassword:'Show password',hidePassword:'Hide password',signIn:'Sign in',create:'Create account',toCreate:'Create an account',toSignIn:'I already have an account',room:'Private room',add:'Add contact',addIntro:'Type their exact CaraTiempo username.',keepOpen:"Keep CaraTiempo open to receive calls. Calls can't reach this phone while Safari is closed or asleep.",voice:'Voice',video:'Video',removeContact:'Remove contact',cancel:'Cancel',settings:'Settings',signOut:'Sign out',theme:'Appearance',themeSystem:'Same as phone',themeLight:'Light',themeDark:'Dark',language:'Language',media:'Audio, video and connection',devices:'Your devices',reloadDevices:'Reload list',settingsAccount:'Settings and your account',refresh:'Refresh contacts',close:'Close',search:'Search',contacts:'Contacts',requests:'Requests',empty:"Tap Add contact and type a friend's username. You can call each other once they accept.",requestSent:'Request sent',wants:'Wants to connect',accept:'Accept',decline:'Decline',answer:'Answer',incomingVideo:'CaraTiempo video call',incomingVoice:'CaraTiempo voice call',alsoCalling:'is also calling',callName:'Call',videoCallName:'Video call',options:'Options for',removeTitle:'Remove',removeText:"You won't be able to call each other until one of you sends a new request.",remove:'Remove',noUser:'No one has that exact username.',notContact:'Not in your contacts',isContact:'In your contacts',pending:'Request pending',addShort:'Add',sentTo:'Request sent.',thisDevice:'This device',signedIn:'Signed in',signOutDevice:'Sign out this device?',signOutDeviceText:'It will need the password to use your account again.',listening:'Ready to receive calls',reconnecting:'Reconnecting…',failed:'Connection failed',unavailable:'Account service unavailable',
-  callEnded:'Call ended.',micError:'Microphone unavailable. Check permissions and try again.',micLost:'Microphone disconnected.',accountInvalid:'Call unavailable. Please try again.',deviceBusy:'Already in this call on another device.',replaced:'Call opened on another device.',expired:'Call ended or expired.',full:'Call is full.',joinError:'Could not join the call.',relayError:'Relay unavailable.'},
+  callEnded:'Call ended.',micError:'Microphone unavailable. Check permissions and try again.',micLost:'Microphone disconnected.',accountInvalid:'Call unavailable. Please try again.',deviceBusy:'Already in this call on another device.',replaced:'Call opened on another device.',expired:'Call ended or expired.',full:'Call is full.',joinError:'Could not join the call.',relayError:'Relay unavailable.',
+  notifyTitle:'Get calls when CaraTiempo is closed',notifyAsk:'This device will notify you when a contact calls.',notifyInstall:'On iPhone, add CaraTiempo to your Home Screen first.',notNow:'Not now',notifyOn:'Turn on',showHow:'Show me how',notifySetting:'Call notifications',notifyTest:'Send a test',testSent:'Lock your phone now. The test arrives in about 5 seconds.',reachOn:'Calls also reach this device when CaraTiempo is closed.',notifyHintOn:'You get a notification for each call. Focus or Do Not Disturb can hide it.',notifyHintOff:'Calls only appear while CaraTiempo is open.',notifyBlocked:"Notifications are blocked. Allow them for CaraTiempo in this device's settings.",notifyNone:"This browser can't receive call notifications.",notifyFailed:'Notifications could not be turned on. Try again.',installTitle:'Add CaraTiempo to your Home Screen',installIntro:'iPhone only lets apps on the Home Screen notify you.',installStep1:'In Safari, tap Share',installStep2:'Choose Add to Home Screen',installStep3:'Open CaraTiempo from its new icon, sign in and turn on notifications',missedCalls:'Missed calls',clear:'Clear',missedVoice:'Voice call',missedVideo:'Video call',times:'calls'},
  es:{signInSub:'Entra para llamar a tus contactos',createSub:'Crea tu cuenta',username:'Usuario',password:'Contraseña',newPassword:'Contraseña nueva (8 o más caracteres)',passwordHint:'Por ahora no se puede recuperar una contraseña perdida.',showPassword:'Mostrar contraseña',hidePassword:'Ocultar contraseña',signIn:'Entrar',create:'Crear cuenta',toCreate:'Crear una cuenta',toSignIn:'Ya tengo una cuenta',room:'Sala privada',add:'Agregar contacto',addIntro:'Escribe su usuario exacto de CaraTiempo.',keepOpen:'Mantén CaraTiempo abierto para recibir llamadas. No pueden llegar si Safari está cerrado o en reposo.',voice:'Voz',video:'Video',removeContact:'Eliminar contacto',cancel:'Cancelar',settings:'Ajustes',signOut:'Salir',theme:'Apariencia',themeSystem:'Igual que el teléfono',themeLight:'Claro',themeDark:'Oscuro',language:'Idioma',media:'Audio, video y conexión',devices:'Tus dispositivos',reloadDevices:'Actualizar lista',settingsAccount:'Ajustes y tu cuenta',refresh:'Actualizar contactos',close:'Cerrar',search:'Buscar',contacts:'Contactos',requests:'Solicitudes',empty:'Toca Agregar contacto y escribe el usuario de un amigo. Podrán llamarse cuando acepte.',requestSent:'Solicitud enviada',wants:'Quiere conectar contigo',accept:'Aceptar',decline:'Rechazar',answer:'Contestar',incomingVideo:'Videollamada de CaraTiempo',incomingVoice:'Llamada de voz de CaraTiempo',alsoCalling:'también está llamando',callName:'Llamar a',videoCallName:'Videollamada con',options:'Opciones de',removeTitle:'¿Eliminar a',removeText:'No podrán llamarse hasta que uno envíe una nueva solicitud.',remove:'Eliminar',noUser:'Nadie tiene ese usuario exacto.',notContact:'No está en tus contactos',isContact:'En tus contactos',pending:'Solicitud pendiente',addShort:'Agregar',sentTo:'Solicitud enviada.',thisDevice:'Este dispositivo',signedIn:'Con sesión abierta',signOutDevice:'¿Cerrar sesión en este dispositivo?',signOutDeviceText:'Necesitará la contraseña para volver a usar tu cuenta.',listening:'Listo para recibir llamadas',reconnecting:'Reconectando…',failed:'Error de conexión',unavailable:'Servicio de cuentas no disponible',
-  callEnded:'Llamada finalizada.',micError:'Micrófono no disponible. Revisa los permisos e intenta de nuevo.',micLost:'Micrófono desconectado.',accountInvalid:'Llamada no disponible. Intenta de nuevo.',deviceBusy:'Ya estás en esta llamada en otro dispositivo.',replaced:'La llamada se abrió en otro dispositivo.',expired:'La llamada terminó o venció.',full:'La llamada está llena.',joinError:'No se pudo entrar a la llamada.',relayError:'Relay no disponible.'}
+  callEnded:'Llamada finalizada.',micError:'Micrófono no disponible. Revisa los permisos e intenta de nuevo.',micLost:'Micrófono desconectado.',accountInvalid:'Llamada no disponible. Intenta de nuevo.',deviceBusy:'Ya estás en esta llamada en otro dispositivo.',replaced:'La llamada se abrió en otro dispositivo.',expired:'La llamada terminó o venció.',full:'La llamada está llena.',joinError:'No se pudo entrar a la llamada.',relayError:'Relay no disponible.',
+  notifyTitle:'Recibe llamadas con CaraTiempo cerrado',notifyAsk:'Este dispositivo te avisará cuando te llame un contacto.',notifyInstall:'En iPhone, primero agrega CaraTiempo a la pantalla de inicio.',notNow:'Ahora no',notifyOn:'Activar',showHow:'Ver cómo',notifySetting:'Avisos de llamadas',notifyTest:'Enviar una prueba',testSent:'Bloquea el teléfono ahora. La prueba llega en unos 5 segundos.',reachOn:'Las llamadas también llegan a este dispositivo con CaraTiempo cerrado.',notifyHintOn:'Recibes un aviso por cada llamada. Los modos de concentración o No molestar pueden ocultarlo.',notifyHintOff:'Las llamadas solo aparecen con CaraTiempo abierto.',notifyBlocked:'Los avisos están bloqueados. Permítelos para CaraTiempo en los ajustes de este dispositivo.',notifyNone:'Este navegador no puede recibir avisos de llamadas.',notifyFailed:'No se pudieron activar los avisos. Intenta de nuevo.',installTitle:'Agrega CaraTiempo a la pantalla de inicio',installIntro:'El iPhone solo deja avisar a las apps de la pantalla de inicio.',installStep1:'En Safari, toca Compartir',installStep2:'Elige Agregar a inicio',installStep3:'Abre CaraTiempo desde su nuevo icono, entra y activa los avisos',missedCalls:'Llamadas perdidas',clear:'Borrar',missedVoice:'Llamada de voz',missedVideo:'Videollamada',times:'llamadas'}
 };
 let lang='en';try{lang=JSON.parse(localStorage.getItem('vr2.lang'))||(navigator.language?.startsWith('es')?'es':'en')}catch{}if(!strings[lang])lang='en';
 const t=k=>strings[lang][k]||k;
 // Usernames are stored in lower case; show them as a name.
 const nameOf=u=>u.charAt(0).toUpperCase()+u.slice(1);
-let token=sessionStorage.getItem('ct.token')||'';
+// Stay signed in on this device. Older versions kept the session only while the tab was open.
+const stored=()=>{try{return localStorage.getItem('ct.token')||''}catch{return ''}};
+const remember=value=>{try{if(value)localStorage.setItem('ct.token',value);else localStorage.removeItem('ct.token')}catch{}};
+let token=stored();
+if(!token){token=sessionStorage.getItem('ct.token')||'';if(token)remember(token)}
+sessionStorage.removeItem('ct.token');
 function notice(text=''){
  // Say it where the person is looking: an open sheet, the sign-in form or the contact list.
  const spots=[...document.querySelectorAll('[data-message]'),$('message')];
@@ -19,12 +29,15 @@ function notice(text=''){
 }
 let pollFailed=false;
 document.body.classList.toggle('signed-out',!token);$('login').hidden=!!token;$('lobby').hidden=!token;
-const callResult=sessionStorage.getItem('ct.callResult');sessionStorage.removeItem('ct.callResult');sessionStorage.removeItem('ct.callContext');
-if(callResult)notice(strings[lang][callResult]||t('callEnded'));
+function showCallResult(){
+ const callResult=sessionStorage.getItem('ct.callResult');sessionStorage.removeItem('ct.callResult');sessionStorage.removeItem('ct.callContext');
+ if(callResult)notice(strings[lang][callResult]||t('callEnded'));
+}
+showCallResult();
 let device;
 try{device=JSON.parse(localStorage.getItem('vr2.browserId'))}catch{}
 if(!/^[0-9a-f-]{36}$/i.test(device||'')){device=crypto.randomUUID();localStorage.setItem('vr2.browserId',JSON.stringify(device))}
-let create=false,busy=false,polling=false,sequence=0,lastDirectory=0,friendSignature='',callSignature='';
+let create=false,busy=false,polling=false,sequence=0,lastDirectory=0,friendSignature='',callSignature='',missedSignature='',confirmed=false;
 async function api(path,body){
  const credential=token;
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
@@ -35,7 +48,7 @@ async function api(path,body){
  if(!response.ok){if(response.status===401&&credential&&token===credential)clear();throw Error(data.error||t('unavailable'))}
  return data;
 }
-function clear(){token='';sessionStorage.removeItem('ct.token');sessionStorage.removeItem('ct.callContext');closeAll();document.body.classList.add('signed-out');$('login').hidden=false;$('lobby').hidden=true;sequence++;lastDirectory=0;friendSignature='';callSignature='';for(const id of ['friends','incoming','results','deviceList'])$(id).replaceChildren();$('incoming').hidden=true}
+function clear(){if(stored()===token)remember('');token='';sessionStorage.removeItem('ct.callContext');stopRinging();closeAll();document.body.classList.add('signed-out');$('login').hidden=false;$('lobby').hidden=true;sequence++;lastDirectory=0;friendSignature='';callSignature='';missedSignature='';for(const id of ['friends','missed','incoming','results','deviceList'])$(id).replaceChildren();$('incoming').hidden=true;document.querySelector('main').inert=frameOpen()}
 async function action(fn){if(busy)return;busy=true;sequence++;notice();try{await fn()}catch(e){notice(e.message&&e.name==='Error'?e.message:t('failed'))}finally{busy=false}}
 function button(label,fn,style='text'){const e=document.createElement('button');e.type='button';e.textContent=label;e.className=style;e.onclick=()=>action(fn);return e}
 function iconButton(icon,label,fn,style=''){const e=button('',fn,'round '+icon+' '+style);e.setAttribute('aria-label',label);return e}
@@ -53,24 +66,35 @@ function contact(parent,name,subtitle='',{lead=avatarFor(name),open}={}){
 function ask(title,text,yes,fn){$('confirmTitle').textContent=title;$('confirmText').textContent=text;$('confirmYes').textContent=yes;$('confirmYes').onclick=()=>{closeSheet('confirm');action(fn)};openSheet('confirm')}
 function join(id,name,video,outgoing=false){
  sessionStorage.setItem('ct.callContext',JSON.stringify({id,name,video:!!video,outgoing}));
- location.href='/?call='+encodeURIComponent(id);
+ renderIncoming([]);
+ show('/?call='+encodeURIComponent(id),{call:true});
 }
+// Opens a call, the private room or media settings over this page; the address stays the same.
+function show(url,{call=false,then}={}){
+ closeAll();stopRinging();notice();document.querySelector('main').inert=true;
+ openFrame(url,{call,closed:()=>{document.querySelector('main').inert=!$('incoming').hidden;showCallResult();then?.();lastDirectory=0;poll()}});
+}
+document.addEventListener('click',e=>{
+ const link=e.target.closest('a[href^="/?room=1"]');
+ if(!link||e.metaKey||e.ctrlKey||e.shiftKey)return;
+ e.preventDefault();show(link.getAttribute('href'),{then:link.closest('#settings')?()=>openSheet('settings'):null});
+});
 function renderIncoming(calls){
  const signature=JSON.stringify(calls.map(c=>[c.id,c.username,c.video]));
  if(signature===callSignature)return;
  callSignature=signature;
  const inbox=$('incoming');inbox.replaceChildren();inbox.hidden=!calls.length;
- document.querySelector('main').inert=!!calls.length;
+ document.querySelector('main').inert=!!calls.length||frameOpen();
  document.title=calls.length?nameOf(calls[0].username)+' · CaraTiempo':'CaraTiempo';
- if(!calls.length)return;
- closeAll();
+ if(!calls.length){stopRinging();lastDirectory=0;return}
+ closeAll();startRinging();
  const call=calls[0],name=nameOf(call.username);
  section(inbox,name);
  const kind=document.createElement('p');kind.textContent=t(call.video?'incomingVideo':'incomingVoice');inbox.append(kind,avatarFor(name));
  if(calls.length>1){const more=document.createElement('p');more.className='more';more.textContent=nameOf(calls[1].username)+' '+t('alsoCalling');inbox.append(more)}
  const actions=document.createElement('div');actions.className='incoming-actions';
  const answer=button(t('answer'),()=>join(call.id,call.username,call.video),'control answer'+(call.video?' video':''));
- actions.append(button(t('decline'),async()=>{await api('calls/end',{id:call.id});await refresh()},'control decline'),answer);
+ actions.append(button(t('decline'),async()=>{stopRinging();await api('calls/end',{id:call.id});await refresh()},'control decline'),answer);
  inbox.append(actions);
 }
 function renderFriends(friends){
@@ -93,6 +117,43 @@ function renderFriends(friends){
   row.append(iconButton('i-call',t('callName')+' '+name,()=>startCall(u,false)),iconButton('i-video',t('videoCallName')+' '+name,()=>startCall(u,true)));
  }
 }
+function when(time){
+ const d=new Date(time),today=new Date().toDateString()===d.toDateString();
+ return d.toLocaleString(lang,today?{hour:'numeric',minute:'2-digit'}:{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
+}
+function renderMissed(calls){
+ const signature=JSON.stringify(calls.map(c=>c.id));if(signature===missedSignature)return;
+ missedSignature=signature;
+ const list=$('missed');list.replaceChildren();if(!calls.length)return;
+ const head=document.createElement('div');head.className='list-head';section(head,t('missedCalls'));
+ head.append(button(t('clear'),async()=>{await api('missed/clear',{});await refresh()}));list.append(head);
+ const people=new Map();for(const c of calls)people.set(c.userId,[...(people.get(c.userId)||[]),c]);
+ for(const group of people.values()){
+  const last=group[0],name=nameOf(last.username);
+  const row=contact(list,name,(group.length>1?group.length+' '+t('times'):t(last.video?'missedVideo':'missedVoice'))+', '+when(last.created));
+  row.querySelector('h3').className='missed-mark';
+  const u={id:last.userId,username:last.username};
+  row.append(last.video?iconButton('i-video',t('videoCallName')+' '+name,()=>startCall(u,true)):iconButton('i-call',t('callName')+' '+name,()=>startCall(u,false)));
+ }
+}
+// Call notifications: one offer in Contacts, and a switch in Settings.
+function renderNotify(){
+ const state=notifyState();let later=false;try{later=Date.now()-Number(localStorage.getItem('vr2.notifyLater'))<7*86400000}catch{}
+ $('notifyCard').hidden=later||!['install','off'].includes(state);
+ $('notifyText').textContent=t(state==='install'?'notifyInstall':'notifyAsk');$('notifyYes').textContent=t(state==='install'?'showHow':'notifyOn');
+ $('reach').textContent=t(state==='on'?'reachOn':'keepOpen');
+ $('notifyGroup').hidden=false;$('notifySwitch').checked=state==='on';$('notifySwitch').disabled=['none','blocked'].includes(state);
+ $('notifyHint').textContent=t({on:'notifyHintOn',off:'notifyHintOff',install:'notifyInstall',blocked:'notifyBlocked',none:'notifyNone'}[state]);
+ $('notifyTest').hidden=state!=='on';
+}
+async function enableNotify(){
+ if(notifyState()==='install'){renderNotify();closeSheet('settings');openSheet('install');return}
+ try{await turnOn(api,lang)}catch(e){console.warn('Notifications',e);throw Error(t('notifyFailed'))}finally{renderNotify()}
+}
+$('notifyYes').onclick=()=>action(enableNotify);
+$('notifyLater').onclick=()=>{try{localStorage.setItem('vr2.notifyLater',String(Date.now()))}catch{}renderNotify()};
+$('notifySwitch').onchange=()=>action($('notifySwitch').checked?enableNotify:async()=>{try{await turnOff(api)}finally{renderNotify()}});
+$('notifyTest').onclick=()=>action(async()=>{await api('push/test',{});notice(t('testSent'))});
 async function startCall(u,video){const call=await api('calls/create',{id:u.id,video});join(call.id,u.username,video,true)}
 function showContact(u){
  const name=nameOf(u.username);
@@ -104,9 +165,9 @@ function showContact(u){
 async function refresh(directory=true){
  if(!token)return;
  const n=++sequence,credential=token;
- const result=await Promise.all(directory?[api('me'),api('friends'),api('calls')]:[api('calls')]);
+ const result=await Promise.all(directory?[api('me'),api('friends'),api('calls'),api('missed')]:[api('calls')]);
  if(n!==sequence||token!==credential)return;
- if(directory){const [me,f,c]=result;$('who').textContent='@'+me.username;$('accountName').textContent=nameOf(me.username);$('meAvatar').textContent=$('accountAvatar').textContent=me.username.slice(0,1).toUpperCase();document.body.classList.remove('signed-out');$('login').hidden=true;$('lobby').hidden=false;renderFriends(f.friends);renderIncoming(c.calls);lastDirectory=Date.now()}
+ if(directory){const [me,f,c,m]=result;$('who').textContent='@'+me.username;$('accountName').textContent=nameOf(me.username);$('meAvatar').textContent=$('accountAvatar').textContent=me.username.slice(0,1).toUpperCase();document.body.classList.remove('signed-out');$('login').hidden=true;$('lobby').hidden=false;renderFriends(f.friends);renderMissed(m.missed);renderNotify();lastDirectory=Date.now();renderIncoming(c.calls);if(!confirmed){confirmed=true;keepOn(api,lang).catch(()=>{confirmed=false})}}
  else renderIncoming(result[0].calls);
  $('connectionState').textContent=t('listening');$('tools').classList.remove('offline');
  if(pollFailed){pollFailed=false;notice()}
@@ -121,10 +182,10 @@ function renderText(){
 }
 $('switch').onclick=()=>{create=!create;notice();renderText()};
 $('showPassword').onclick=()=>{const show=$('password').type==='password';$('password').type=show?'text':'password';$('showPassword').className='round '+(show?'i-eye-off':'i-eye');$('showPassword').dataset.l=show?'hidePassword':'showPassword';$('showPassword').setAttribute('aria-label',t($('showPassword').dataset.l))};
-$('language').onchange=()=>{lang=$('language').value;try{localStorage.setItem('vr2.lang',JSON.stringify(lang))}catch{}friendSignature=callSignature='';renderText();action(async()=>{await refresh();await renderDevices()})};
+$('language').onchange=()=>{lang=$('language').value;try{localStorage.setItem('vr2.lang',JSON.stringify(lang))}catch{}friendSignature=callSignature=missedSignature='';confirmed=false;renderText();action(async()=>{await refresh();await renderDevices()})};
 $('themeChoice').onchange=()=>window.ctTheme.set($('themeChoice').value);
 renderText();
-$('credentials').onsubmit=e=>{e.preventDefault();action(async()=>{const data=await api(create?'register':'login',{username:$('username').value,password:$('password').value,deviceId:device,deviceName:/iPhone/i.test(navigator.userAgent)?'iPhone browser':'Web browser',platform:'web'});$('password').value='';token=data.token;sessionStorage.setItem('ct.token',token);await refresh()})};
+$('credentials').onsubmit=e=>{e.preventDefault();action(async()=>{const data=await api(create?'register':'login',{username:$('username').value,password:$('password').value,deviceId:device,deviceName:/iPhone/i.test(navigator.userAgent)?'iPhone browser':'Web browser',platform:'web'});$('password').value='';token=data.token;remember(token);confirmed=false;await refresh()})};
 $('search').onsubmit=e=>{e.preventDefault();$('query').blur();action(async()=>{
  const data=await api('search?username='+encodeURIComponent($('query').value.trim()));const results=$('results');results.replaceChildren();
  if(!data.users.length){notice(t('noUser'));return}
@@ -148,13 +209,22 @@ document.addEventListener('click',e=>{if(e.target.closest('[data-open=settings]'
 $('devices').onclick=()=>action(renderDevices);
 $('logout').onclick=()=>action(async()=>{await api('logout',{});clear()});
 async function poll(){
- if(!token||busy||polling||document.visibilityState!=='visible')return;
+ if(!token||busy||polling||callOpen()||document.visibilityState!=='visible')return;
  polling=true;
  try{await refresh(Date.now()-lastDirectory>=30000||$('lobby').hidden)}catch(e){if(token){$('connectionState').textContent=t('reconnecting');$('tools').classList.add('offline')}pollFailed=true;notice(e.name==='Error'&&e.message?e.message:t('failed'))}finally{polling=false}
 }
 if(token)poll();
 setInterval(poll,3000);
-document.addEventListener('visibilitychange',poll);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){clearShown();poll()}});
+clearShown();
+// Signing in or out, or changing the language, in another tab or screen applies here too.
+window.addEventListener('storage',e=>{
+ if(e.key==='ct.token'){const next=e.newValue||'';if(!next&&token&&!callOpen()){token='';clear()}else if(next&&next!==token){token=next;lastDirectory=0;poll()}}
+ if(e.key==='vr2.lang'){let next;try{next=JSON.parse(e.newValue)}catch{}if(strings[next]&&next!==lang){lang=next;friendSignature=callSignature=missedSignature='';lastDirectory=0;renderText();renderNotify()}}
+ if(e.key==='vr2.theme')$('themeChoice').value=window.ctTheme.get();
+});
+// A tapped notification brings this page forward; show who is calling right away.
+navigator.serviceWorker?.addEventListener('message',e=>{if(e.data?.type==='open'&&!callOpen()){if(frameOpen())closeFrame();else poll()}});
 window.addEventListener('pageshow',poll);
 window.addEventListener('online',poll);
-if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+startWorker();

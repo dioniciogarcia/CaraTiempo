@@ -67,3 +67,23 @@
 /* The iPhone clock is white in the installed app; keep it readable over the light theme. */
 .status-strip{display:none}
 @media (display-mode:standalone){[data-theme=light] body:not(.signed-out) .status-strip{display:block;position:fixed;z-index:10;inset:0 0 auto;height:var(--top);background:var(--navy)}[data-theme=light] .panel{border-top:var(--top) solid var(--navy);padding-top:10px}}
+
+/* Calls and the private room, shown over Contacts without changing the address */
+#insets{position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+.screen{position:fixed;inset:0;z-index:15;width:100%;height:100%;border:0;background:#080d18;animation:fade .2s}
+.screen.closing{opacity:0;transition:opacity .2s;pointer-events:none}
+.always-dark .status-strip{display:none!important}
+
+/* Notifications and missed calls */
+.notify{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;margin-top:14px;padding:18px;border-radius:24px;background:var(--surface)}
+.notify .icon{grid-row:1/span 2;margin-top:1px;color:var(--accent);width:26px;height:26px}
+.notify h2{font-size:18px;font-weight:700}.notify p{color:var(--muted);font-size:15px;font-weight:400}
+.notify .pair{grid-column:1/-1;margin-top:14px}.notify .pill{min-height:48px;font-size:15px;padding:6px 14px}
+.notify .pill.quiet{background:var(--button)}
+.list-head{display:flex;align-items:center;justify-content:space-between;margin:26px 0 2px}.list-head h2{margin:0}.list-head .text{margin-right:-10px}
+.missed-mark{color:var(--danger)!important}
+.steps{list-style:none;margin:6px 0 20px;padding:0;counter-reset:step}
+.steps li{counter-increment:step;display:flex;align-items:center;gap:14px;min-height:64px;font-size:17px}
+.steps li+li{border-top:1px solid var(--line)}
+.steps li::before{content:counter(step);flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--avatar);color:var(--on-avatar);font-weight:700}
+.steps .icon{margin-left:auto;color:var(--accent)}

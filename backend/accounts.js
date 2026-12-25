@@ -1,5 +1,9 @@
 // One SQLite Durable Object for a small account directory; media never touches it.
+import {createKeys,sendPush,validSubscription} from './push.js';
 const DAY=86400000, CALL_LIFE=12*60*60*1000, RING_LIFE=10*60*1000;
+// A ringing call is announced again a few times, because a notification only sounds once.
+const RING_EVERY=10000, RING_TIMES=4, LISTENING=7000, SESSION_LIFE=30*DAY;
+const PUSH_SUBJECT='https://private-voice-room.dioniciogarcia.workers.dev';
 const encoder=new TextEncoder();
 const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
 const random=()=>hex(crypto.getRandomValues(new Uint8Array(32)));
@@ -31,8 +35,15 @@ export class Accounts {
       'CREATE TABLE IF NOT EXISTS calls (id TEXT PRIMARY KEY, caller TEXT NOT NULL, callee TEXT NOT NULL, video INTEGER NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL, ended INTEGER NOT NULL DEFAULT 0, accepted INTEGER NOT NULL DEFAULT 0)',
       'CREATE INDEX IF NOT EXISTS calls_callee ON calls(callee,created)',
       'CREATE INDEX IF NOT EXISTS calls_caller ON calls(caller,created)',
-      'CREATE TABLE IF NOT EXISTS rates (key TEXT PRIMARY KEY, count INTEGER NOT NULL, until_ms INTEGER NOT NULL)'
+      'CREATE TABLE IF NOT EXISTS rates (key TEXT PRIMARY KEY, count INTEGER NOT NULL, until_ms INTEGER NOT NULL)',
+      'CREATE TABLE IF NOT EXISTS push_subs (user_id TEXT NOT NULL, device_id TEXT NOT NULL, endpoint TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, lang TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(user_id,device_id))',
+      'CREATE TABLE IF NOT EXISTS push_keys (id INTEGER PRIMARY KEY CHECK(id=1), public_key TEXT NOT NULL, private_key TEXT NOT NULL)',
+      'CREATE TABLE IF NOT EXISTS push_jobs (id TEXT PRIMARY KEY, kind TEXT NOT NULL, user_id TEXT NOT NULL, device_id TEXT NOT NULL, due INTEGER NOT NULL, sent INTEGER NOT NULL)',
+      'CREATE TABLE IF NOT EXISTS missed (id TEXT PRIMARY KEY, callee TEXT NOT NULL, caller TEXT NOT NULL, video INTEGER NOT NULL, created INTEGER NOT NULL)',
+      'CREATE INDEX IF NOT EXISTS missed_callee ON missed(callee,created)'
     ])this.sql.exec(s);
+    // Which devices are showing Contacts right now; they ring by themselves.
+    this.listening=new Map();
   }
   row(q,...args){return this.sql.exec(q,...args).toArray()[0]}
   rows(q,...args){return this.sql.exec(q,...args).toArray()}
@@ -48,6 +59,64 @@ export class Accounts {
     return this.row('SELECT s.*,u.username FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.hash=? AND s.expires>?',h,Date.now())||null;
   }
   relationship(a,b){return this.row('SELECT * FROM friends WHERE a=? AND b=?',...[a,b].sort())}
+  background(work){const done=work.catch(e=>console.error('Notification failed',e?.name));this.ctx.waitUntil?.(done);return done}
+  async pushKeys(){
+    const find=()=>this.row('SELECT public_key AS publicKey,private_key AS privateKey FROM push_keys WHERE id=1');
+    let keys=find();
+    if(!keys){const made=await createKeys();this.run('INSERT OR IGNORE INTO push_keys VALUES(1,?,?)',made.publicKey,made.privateKey);keys=find()}
+    return keys;
+  }
+  subscribers(user,device=''){
+    return this.rows('SELECT p.* FROM push_subs p JOIN sessions s ON s.user_id=p.user_id AND s.device_id=p.device_id WHERE p.user_id=? AND s.expires>? AND (?=\'\' OR p.device_id=?)',user,Date.now(),device,device);
+  }
+  async notify(subscribers,message,ttl){
+    if(!subscribers.length)return;
+    const keys=await this.pushKeys();
+    await Promise.all(subscribers.map(async sub=>{
+      const status=await sendPush(sub,{...message,lang:sub.lang},{keys,subject:PUSH_SUBJECT,ttl}).catch(()=>0);
+      if(status===404||status===410)this.run('DELETE FROM push_subs WHERE user_id=? AND device_id=? AND endpoint=?',sub.user_id,sub.device_id,sub.endpoint);
+      else if(status<200||status>299)console.error('Push service answered',status);
+    }));
+  }
+  ringing(id){
+    const now=Date.now();
+    return this.row('SELECT c.*,u.username FROM calls c JOIN users u ON u.id=c.caller WHERE c.id=? AND c.ended=0 AND c.accepted=0 AND c.created>?',id,now-RING_LIFE);
+  }
+  async ring(call){
+    const now=Date.now(),away=this.subscribers(call.callee).filter(s=>now-(this.listening.get(s.user_id+s.device_id)||0)>LISTENING);
+    await this.notify(away,{type:'call',id:call.id,name:call.username,video:!!call.video},20);
+  }
+  // Called once a call is over without the other person ever joining it.
+  miss(call){
+    this.run('DELETE FROM push_jobs WHERE id=?',call.id);
+    if(this.row('SELECT id FROM missed WHERE id=?',call.id))return;
+    this.run('INSERT OR IGNORE INTO missed VALUES(?,?,?,?,?)',call.id,call.callee,call.caller,call.video,call.created);
+    this.run('DELETE FROM missed WHERE callee=? AND id NOT IN (SELECT id FROM missed WHERE callee=? ORDER BY created DESC LIMIT 30)',call.callee,call.callee);
+    const caller=this.row('SELECT username FROM users WHERE id=?',call.caller);
+    const count=this.row('SELECT COUNT(*) AS n FROM missed WHERE callee=?',call.callee).n;
+    if(caller)this.background(this.notify(this.subscribers(call.callee),{type:'missed',id:call.id,name:caller.username,video:!!call.video,count},DAY/1000));
+  }
+  async schedule(){
+    if(!this.ctx.storage.setAlarm)return;
+    const next=this.row('SELECT MIN(due) AS due FROM push_jobs')?.due;
+    if(next)await this.ctx.storage.setAlarm(next);
+  }
+  async alarm(){
+    const now=Date.now(),work=[];
+    for(const job of this.rows('SELECT * FROM push_jobs WHERE due<=?',now)){
+      if(job.kind==='test'){this.run('DELETE FROM push_jobs WHERE id=?',job.id);work.push(this.notify(this.subscribers(job.user_id,job.device_id),{type:'test',id:'test'},60));continue}
+      const call=this.ringing(job.id);
+      if(!call){
+        this.run('DELETE FROM push_jobs WHERE id=?',job.id);
+        const old=this.row('SELECT * FROM calls WHERE id=? AND ended=0 AND accepted=0',job.id);if(old)this.miss(old);
+        continue;
+      }
+      const sent=job.sent+1,again=sent<RING_TIMES&&this.subscribers(call.callee).length;
+      this.run('UPDATE push_jobs SET sent=?,due=? WHERE id=?',sent,again?now+RING_EVERY:call.created+RING_LIFE+1000,job.id);
+      if(sent<=RING_TIMES)work.push(this.ring(call));
+    }
+    await Promise.allSettled(work);await this.schedule();
+  }
   async fetch(req){
     try{return await this.route(req)}catch(e){console.error('Account request failed',e?.name);return error('Account service unavailable',503)}
   }
@@ -69,11 +138,17 @@ export class Accounts {
       const s=await this.auth(body.token);if(!s||!uuid(body.room)||s.device_id!==body.deviceId)return error('Unauthorized',401);
       const room=this.row('SELECT * FROM calls WHERE id=? AND ended=0 AND expires>?',body.room,now);
       if(!room||![room.caller,room.callee].includes(s.user_id)||(room.callee===s.user_id&&!room.accepted&&room.created<=now-RING_LIFE))return error('Call unavailable',403);
-      if(room.callee===s.user_id)this.run('UPDATE calls SET accepted=1 WHERE id=?',room.id);
+      if(room.callee===s.user_id){this.run('UPDATE calls SET accepted=1 WHERE id=?',room.id);this.run('DELETE FROM push_jobs WHERE id=?',room.id)}
       return json({userId:s.user_id,deviceId:s.device_id});
     }
     if(path==='/internal/finish'&&method==='POST'){
-      if(uuid(body.room))this.run('UPDATE calls SET ended=1 WHERE id=?',body.room);return json({ok:true});
+      if(uuid(body.room)){
+        // Only someone inside the call can finish it, so if nobody accepted, the caller gave up.
+        const call=this.row('SELECT * FROM calls WHERE id=? AND ended=0',body.room);
+        this.run('UPDATE calls SET ended=1 WHERE id=?',body.room);
+        if(call&&!call.accepted)this.miss(call);else this.run('DELETE FROM push_jobs WHERE id=?',body.room);
+      }
+      return json({ok:true});
     }
     // Internal endpoints are not exposed by the outer Worker.
     const ip=req.headers.get('CF-Connecting-IP')||'unknown';
@@ -101,17 +176,21 @@ export class Accounts {
       }
       const token=random(), hash=await digest(token);
       if(this.row('SELECT COUNT(*) AS n FROM sessions WHERE user_id=? AND device_id<>?',user.id,device).n>=20)return error('Device limit reached. Remove an old device.',409);
-      this.run('INSERT INTO sessions VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,device_id) DO UPDATE SET hash=excluded.hash,device_name=excluded.device_name,platform=excluded.platform,expires=excluded.expires,created=excluded.created',hash,user.id,device,deviceName||'Unknown device', ['android','web','wear','tv','windows'].includes(body.platform)?body.platform:'other',now+30*DAY,now);
+      this.run('INSERT INTO sessions VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,device_id) DO UPDATE SET hash=excluded.hash,device_name=excluded.device_name,platform=excluded.platform,expires=excluded.expires,created=excluded.created',hash,user.id,device,deviceName||'Unknown device', ['android','web','wear','tv','windows'].includes(body.platform)?body.platform:'other',now+SESSION_LIFE,now);
+      // A browser that changes accounts must not keep getting the previous person's calls.
+      this.run('DELETE FROM push_subs WHERE device_id=? AND user_id<>?',device,user.id);
       return json({token,user:{id:user.id,username:user.username}});
     }
     const s=await this.auth(req.headers.get('Authorization')?.replace(/^Bearer /,''));
     if(!s)return error('Sign in again',401);
     const id=s.user_id;
+    // Using the app keeps you signed in; only a month without opening it signs you out.
+    if(s.expires<now+SESSION_LIFE-DAY)this.run('UPDATE sessions SET expires=? WHERE hash=?',now+SESSION_LIFE,s.hash);
     if(!this.rate('user:'+id,180,60000))return error('Too many requests',429);
     if(path==='/api/me'&&method==='GET')return json({id,username:s.username});
-    if(path==='/api/logout'&&method==='POST'){this.run('DELETE FROM sessions WHERE hash=?',s.hash);return json({ok:true})}
+    if(path==='/api/logout'&&method==='POST'){this.run('DELETE FROM sessions WHERE hash=?',s.hash);this.run('DELETE FROM push_subs WHERE user_id=? AND device_id=?',id,s.device_id);this.listening.delete(id+s.device_id);return json({ok:true})}
     if(path==='/api/devices'&&method==='GET')return json({devices:this.rows('SELECT device_id AS id,device_name AS name,platform,created FROM sessions WHERE user_id=? AND expires>? ORDER BY created DESC',id,now),current:s.device_id});
-    if(path==='/api/devices/revoke'&&method==='POST'&&uuid(body.id)){this.run('DELETE FROM sessions WHERE user_id=? AND device_id=?',id,body.id);return json({ok:true})}
+    if(path==='/api/devices/revoke'&&method==='POST'&&uuid(body.id)){this.run('DELETE FROM sessions WHERE user_id=? AND device_id=?',id,body.id);this.run('DELETE FROM push_subs WHERE user_id=? AND device_id=?',id,body.id);return json({ok:true})}
     if(path==='/api/search'&&method==='GET'){
       const name=username(new URL(req.url).searchParams.get('username'));if(!nameOK(name))return json({users:[]});
       return json({users:this.rows('SELECT id,username FROM users WHERE username=? AND id<>?',name,id).map(u=>{const f=this.relationship(id,u.id);return {...u,status:f?.status||'none',outgoing:f?.requester===id}})});
@@ -134,7 +213,27 @@ export class Accounts {
       else return error('Action unavailable',403);
       return json({ok:true});
     }
+    if(path==='/api/push/key'&&method==='GET')return json({key:(await this.pushKeys()).publicKey});
+    if(path==='/api/push/subscribe'&&method==='POST'){
+      const sub={endpoint:body.endpoint,p256dh:body.keys?.p256dh,auth:body.keys?.auth};
+      if(!validSubscription(sub))return error('This browser cannot receive notifications');
+      this.run('DELETE FROM push_subs WHERE endpoint=?',sub.endpoint);
+      this.run('INSERT OR REPLACE INTO push_subs VALUES(?,?,?,?,?,?,?)',id,s.device_id,sub.endpoint,sub.p256dh,sub.auth,body.lang==='es'?'es':'en',now);
+      return json({ok:true});
+    }
+    if(path==='/api/push/unsubscribe'&&method==='POST'){this.run('DELETE FROM push_subs WHERE user_id=? AND device_id=?',id,s.device_id);return json({ok:true})}
+    if(path==='/api/push/test'&&method==='POST'){
+      if(!this.subscribers(id,s.device_id).length)return error('Turn on notifications first',409);
+      if(!this.rate('test:'+id,10,600000))return error('Too many attempts. Try again later.',429);
+      // Five seconds is enough to lock the phone and see it arrive.
+      this.run('INSERT OR REPLACE INTO push_jobs VALUES(?,?,?,?,?,?)','test:'+s.device_id,'test',id,s.device_id,now+5000,0);await this.schedule();
+      return json({ok:true});
+    }
+    if(path==='/api/missed'&&method==='GET')return json({missed:this.rows('SELECT m.id,m.video,m.created,u.username,u.id AS userId FROM missed m JOIN users u ON u.id=m.caller WHERE m.callee=? ORDER BY m.created DESC LIMIT 30',id)});
+    if(path==='/api/missed/clear'&&method==='POST'){this.run('DELETE FROM missed WHERE callee=?',id);return json({ok:true})}
     if(path==='/api/calls'&&method==='GET'){
+      if(this.listening.size>2000)this.listening.clear();
+      this.listening.set(id+s.device_id,now);
       return json({calls:this.rows('SELECT c.id,c.video,c.created,u.username FROM calls c JOIN users u ON c.caller=u.id WHERE c.callee=? AND c.ended=0 AND c.accepted=0 AND c.created>? AND c.expires>? ORDER BY c.created DESC LIMIT 20',id,now-RING_LIFE,now)});
     }
     if(path==='/api/calls/status'&&method==='GET'){
@@ -150,6 +249,10 @@ export class Accounts {
       this.run('DELETE FROM calls WHERE expires<?',now-DAY);
       const room=crypto.randomUUID();
       this.run('INSERT INTO calls(id,caller,callee,video,created,expires) VALUES(?,?,?,?,?,?)',room,id,other,body.video===true?1:0,now,now+CALL_LIFE);
+      const away=this.subscribers(other).length;
+      this.run('INSERT INTO push_jobs VALUES(?,?,?,?,?,?)',room,'ring',other,'',away?now+RING_EVERY:now+RING_LIFE+1000,away?1:RING_TIMES);
+      await this.schedule();
+      if(away)this.background(this.ring(this.ringing(room)));
       return json({id:room});
     }
     if(path==='/api/calls/end'&&method==='POST'){
@@ -157,6 +260,7 @@ export class Accounts {
       const room=this.row('SELECT * FROM calls WHERE id=?',body.id);
       if(!room||![room.caller,room.callee].includes(id))return error('Call unavailable',404);
       this.run('UPDATE calls SET ended=1 WHERE id=?',room.id);
+      if(!room.ended&&!room.accepted&&id===room.caller)this.miss(room);else this.run('DELETE FROM push_jobs WHERE id=?',room.id);
       if(this.env.ROOM)await this.env.ROOM.get(this.env.ROOM.idFromName('account:'+room.id)).fetch('https://internal/internal/finish',{method:'POST'});
       return json({ok:true});
     }

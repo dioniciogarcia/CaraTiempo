@@ -14,10 +14,12 @@ let resetOnJoin=false;
 let invite='';
 const roomParam=new URLSearchParams(location.search).get('call')||'';
 const accountRoom=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(roomParam)?roomParam:'';
-const accountToken=accountRoom?sessionStorage.getItem('ct.token')||'':'';
-const accountCall=!!accountRoom;
-const callLifecycle=createAccountCallLifecycle({roomId:accountRoom,token:accountToken,navigate:url=>location.replace(url),storeMessage:msg=>{try{sessionStorage.setItem('ct.callResult',msg)}catch{}}});
-if(accountCall&&!accountToken)location.replace('/accounts');
+// Inside Contacts (shell.js) the call starts by itself and closes back into it; opened directly it works as before.
+let shell=null;try{if(window.parent!==window)shell=window.parent.ctShell||null}catch{}
+let accountToken='';if(accountRoom)try{accountToken=localStorage.getItem('ct.token')||sessionStorage.getItem('ct.token')||''}catch{}
+const accountCall=!!accountRoom,autoJoin=accountCall&&!!shell;
+const callLifecycle=createAccountCallLifecycle({roomId:accountRoom,token:accountToken,navigate:url=>shell?shell.close():location.replace(url),storeMessage:msg=>{try{sessionStorage.setItem('ct.callResult',msg)}catch{}}});
+if(accountCall&&!accountToken){if(shell)shell.close();else location.replace('/accounts')}
 let callContext=null;try{const c=JSON.parse(sessionStorage.getItem('ct.callContext'));if(c?.id===accountRoom&&/^[a-zA-Z0-9_]{3,24}$/.test(c.name))callContext=c}catch{}
 try{
  const fromLink=new URLSearchParams(location.hash.slice(1)).get('invite');
@@ -89,7 +91,7 @@ function renderMedia(){
 function syncView(){
  const d=document.body.dataset;
  d.phase=active?'active':joining?'joining':'idle';d.state=state;d.kind=accountCall?'contact':invite?'invite':'room';
- d.connected=String(connected);d.muted=String(muted);d.wants=callContext?.video?'video':'voice';
+ d.auto=String(autoJoin);d.connected=String(connected);d.muted=String(muted);d.wants=callContext?.video?'video':'voice';
  d.remote=String(active&&!!remoteVideoTrack);d.local=String(!!videoTrack&&!previewHidden);
  d.problem=String(!active&&!joining&&!['idleMsg','left','callEnded'].includes(message));
  $('cameraPrompt').hidden=!(accountCall&&callContext?.video&&connected&&!videoTrack&&!videoBusy&&!cameraUsed);
@@ -104,7 +106,7 @@ function switchAudio(mode,media){
 function render(){
  document.documentElement.lang=lang;
  for(const e of document.querySelectorAll('[data-t]'))e.textContent=t(e.dataset.t);
- if(accountCall){$('callHeading').textContent=callContext?callContext.name.charAt(0).toUpperCase()+callContext.name.slice(1):t('room');$('cancelAccountCall').hidden=active||joining;$('cancelAccountCall').textContent=t('cancel')}
+ if(accountCall){$('callHeading').textContent=callContext?callContext.name.charAt(0).toUpperCase()+callContext.name.slice(1):t('room');$('cancelAccountCall').hidden=active||(joining&&!autoJoin);$('cancelAccountCall').textContent=t('cancel')}
  else if(invite&&!active&&!joining)$('callHeading').textContent=t('invited');
  $('language').value=lang;
  for(const e of document.querySelectorAll('[data-l]'))e.setAttribute('aria-label',t(e.dataset.l));
@@ -281,7 +283,7 @@ async function makePeer(m){
   if(!isCurrent())return;
   const s=p.connectionState,ice=p.iceConnectionState;
   if(s==='failed'||ice==='failed'){connected=false;requestRestart();return}
-  if(s==='connected'||(!s&&['connected','completed'].includes(ice))){clearTimeout(dropTimer);connected=true;restarts=0;started ||= Date.now();setState('connected','connectedMsg');sendCamera(!!videoTrack);configureVideoSender();for(const sender of p.getSenders())if(sender.track?.kind==='audio')capSender(sender,config.opusRate);return}
+  if(s==='connected'||(!s&&['connected','completed'].includes(ice))){clearTimeout(dropTimer);connected=true;restarts=0;started ||= Date.now();setState('connected','connectedMsg');sendCamera(!!videoTrack);configureVideoSender();for(const sender of p.getSenders())if(sender.track?.kind==='audio')capSender(sender,config.opusRate);if(autoJoin&&callContext?.video&&!cameraUsed){cameraUsed=true;openCamera()}return}
   if(s==='disconnected'||ice==='disconnected'){connected=false;setState('reconnect','reconnectMsg');clearTimeout(dropTimer);dropTimer=setTimeout(()=>{if(isCurrent()&&!connected)requestRestart()},4000)}
  };
  p.onconnectionstatechange=check;p.oniceconnectionstatechange=check;
@@ -449,4 +451,7 @@ setInterval(async()=>{
 },1000);
 if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 
+// The Back button on Contacts asks the call to hang up properly.
+if(shell)window.ctLeave=()=>{if(active||joining||accountCall)leave()};
 if(accountCall)checkAccountRoom();
+if(autoJoin&&accountToken)$('setup').requestSubmit();
