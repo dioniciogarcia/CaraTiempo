@@ -16,6 +16,7 @@ internal data class CallLaunch(val credential:String,val video:Boolean,val room:
 internal class AccountError(message:String,val status:Int):Exception(message)
 internal object AccountApi {
     private val client=OkHttpClient.Builder().callTimeout(20,TimeUnit.SECONDS).followRedirects(false).build()
+    fun resetConnections(){client.connectionPool.evictAll()}
     suspend fun request(path:String,token:String="",body:JSONObject?=null):JSONObject=withContext(Dispatchers.IO){
         val r=Request.Builder().url(BASE+"/api/"+path)
         if(token.isNotEmpty())r.header("Authorization","Bearer "+token)

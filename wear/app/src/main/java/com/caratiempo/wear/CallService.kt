@@ -91,6 +91,6 @@ class CallService:Service(){
     override fun onDestroy(){
         Calls.engine?.stop(notifyPeer=false);Calls.engine=null
         if(Calls.state.value.active)Calls.state.value=CallState(status="Call ended")
-        scope.cancel();CallDiagnostics.finish(this);credential="";stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()
+        scope.cancel();CallNetwork.release();CallDiagnostics.finish(this);credential="";stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()
     }
 }

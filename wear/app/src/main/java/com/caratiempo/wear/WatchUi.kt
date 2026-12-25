@@ -182,7 +182,30 @@ internal fun shortTime(context:android.content.Context)=android.text.format.Date
         Round(Icons.Rounded.Call,"Join",u*68,Blue,modifier=Modifier.offset(u*124,u*113),onClick=onJoin)
     }
 }
+@Composable internal fun WifiPrompt(phase:WifiPhase,onRetry:()->Unit,onSettings:()->Unit,onPhone:()->Unit,onContinue:()->Unit,onCancel:()->Unit){
+    WatchList{
+        item{Label("Watch Wi-Fi",17.sp,FontWeight.Bold,modifier=Modifier.semantics{heading()})}
+        when(phase){
+            WifiPhase.Connecting->{
+                item{CircularProgressIndicator(Modifier.size(26.dp),color=Sky,strokeWidth=3.dp)}
+                item{Label("Connecting to Wi-Fi…",14.sp,color=Quiet,lines=3)}
+            }
+            WifiPhase.Ready->{
+                item{Label("Wi-Fi is ready.",14.sp,color=Sky,lines=2)}
+                item{Pill("Continue",onClick=onContinue)}
+            }
+            WifiPhase.Unavailable->{
+                item{Label("No internet on watch Wi-Fi. Connect in settings or use your phone.",13.sp,color=Quiet,lines=5,modifier=Modifier.padding(horizontal=12.dp))}
+                item{Pill("Wi-Fi settings",onClick=onSettings)}
+                item{Pill("Retry Wi-Fi",RowBlue,onClick=onRetry)}
+            }
+        }
+        if(phase!=WifiPhase.Ready)item{Pill("Use phone",RowBlue,onClick=onPhone)}
+        item{Pill("Cancel",RowBlue,onClick=onCancel)}
+    }
+}
 @Composable internal fun CallScreen(state:CallState,now:Long,ready:Boolean,onMute:()->Unit,onSound:()->Unit,onEnd:()->Unit){
+    val network by CallNetwork.status.collectAsState()
     val seconds=if(state.started==0L)0 else ((now-state.started)/1000).coerceAtLeast(0)
     Dial{u->
         Night()
@@ -198,6 +221,7 @@ internal fun shortTime(context:android.content.Context)=android.text.format.Date
         Column(Modifier.align(Alignment.TopCenter).padding(top=u*26,start=u*42,end=u*42),horizontalAlignment=Alignment.CenterHorizontally){
             Label(displayName(state.contact.name),22.sp,FontWeight.Bold,modifier=Modifier.semantics{heading()})
             Label(if(!state.connected)callText(state) else if(state.muted)"Muted, ${clock(seconds)}" else clock(seconds),14.sp)
+            Label(network,10.sp,color=Quiet)
         }
         Round(if(state.muted)Icons.Rounded.MicOff else Icons.Rounded.Mic,if(state.muted)"Unmute" else "Mute",u*58,if(state.muted)Color.White else Idle,if(state.muted)DarkInk else Color.White,Modifier.offset(u*28,u*86),ready,onMute)
         Round(soundIcon(state.route),"Sound: ${state.route}",u*58,Idle,Color.White,Modifier.offset(u*139,u*86),ready,onSound)

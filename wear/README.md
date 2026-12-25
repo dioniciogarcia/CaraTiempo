@@ -1,4 +1,6 @@
-# CaraTiempo Wear — 0.2.0 preview
+# CaraTiempo Wear — 0.2.1 preview
+
+New in 0.2.1: before an outgoing call or joining an incoming call, the watch requests a validated Wi-Fi network for up to 12 seconds. If unavailable, open watch Wi-Fi settings, retry, or explicitly use the system/phone connection. A Wi-Fi lease is released on cancel or service teardown; idle polling does not request Wi-Fi. The in-call label reports app process binding, not a verified WebRTC media route. Network loss falls back to system routing; existing media may still disconnect. Bluetooth headset routing is unchanged.
 
 New in 0.2.0: the redesigned look shared with the phone app; a full-screen incoming call with Join and Decline while the app is open (checked every 8 seconds, only on screen); touch-bezel scrolling; a dimmed call screen when the wrist goes down; and a quick-call tile with the first three contacts. The 0.1.2 microphone test is kept, restyled as a watch list (`MicTestView` in `WatchUi.kt`; recording and playback stay in `MicTest.kt`). The call engine is unchanged. The icon files under `app/src/main/java/androidx` are copied unchanged from Google's Material Icons (Apache License 2.0). The notes below describe the call engine.
 
