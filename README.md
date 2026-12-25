@@ -40,3 +40,7 @@ Install Android Studio and use its SDK Manager to install Android SDK Platform 3
 
 ## Validation and known limitations
 Backend invite, signaling, lease, media, PCM and output unit tests passed. Android compilation, lint, microphone route, live cross-platform call, background operation and camera performance have not yet been verified. Browser smoke test unavailable because the installed Chromium launcher has no browser binary. Native PCM is deliberately excluded pending stability work. No TURN is enabled by default; restrictive networks can fail P2P. No 60 FPS or temperature guarantee.
+
+## Permanent signing and in-app updates (v0.2.2+)
+
+Set up the private signing key once using [the Windows instructions](scripts/README-SIGNING.md). The main-branch workflow builds and tests the app, signs with the repository's protected Actions secret, and publishes the verified APK to GitHub Releases. It refuses to publish if the previous release has a different signing certificate. Without the secret, CI tests the unsigned app but does not distribute an APK. Increment both versionName and versionCode for each release. Settings > App updates checks public releases, verifies the APK hash, app ID, signing certificate and version, and opens Android's installer. Development debug APKs are not compatible with production signing.

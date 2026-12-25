@@ -313,7 +313,7 @@ class MainActivity:ComponentActivity(){
         QualityPicker("Wi-Fi (unmetered)",wifi){wifi=it;Preferences.setQuality(c,true,it)}
         QualityPicker("Mobile data / metered Wi-Fi",mobile){mobile=it;Preferences.setQuality(c,false,it)}
         Spacer(Modifier.height(20.dp));Text("Audio",fontSize=18.sp,fontWeight=FontWeight.SemiBold);Text("High-quality Opus with echo cancellation. Uncompressed PCM is not enabled in this first native build.",color=Quiet)
-        Spacer(Modifier.height(28.dp));TextButton(onClick=onForget){Text("Forget saved room password")};Text("CaraTiempo 0.1.2",color=Quiet)
+        Spacer(Modifier.height(28.dp));TextButton(onClick=onForget){Text("Forget saved room password")};UpdatePanel()
     }
 }
 @Composable private fun QualityPicker(label:String,selected:Quality,onPick:(Quality)->Unit){

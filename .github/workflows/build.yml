@@ -5,9 +5,15 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency:
+  group: caratiempo-release
+  cancel-in-progress: false
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
@@ -34,10 +40,57 @@ jobs:
         with:
           name: CaraTiempo-Website-v0.2.1
           path: CaraTiempo-Website-v0.2.1.zip
-      - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
-      - run: cp app/build/outputs/apk/debug/app-debug.apk CaraTiempo-v0.2.1.apk
+      - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease :app:lintDebug
+      - name: Check signing configuration
+        id: signing
+        env:
+          CT_SIGNING_BUNDLE: ${{ secrets.CARATIEMPO_SIGNING_BUNDLE }}
+        run: |
+          if [[ -n "$CT_SIGNING_BUNDLE" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Signing not configured. No distributable APK will be published. Follow scripts/README-SIGNING.md."
+          fi
+      - name: Sign and verify release
+        if: steps.signing.outputs.configured == 'true'
+        id: signed
+        env:
+          CT_SIGNING_BUNDLE: ${{ secrets.CARATIEMPO_SIGNING_BUNDLE }}
+        run: |
+          version=$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
+          code=$(sed -n 's/^[[:space:]]*versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts)
+          apk="CaraTiempo-v$version.apk"
+          python3 scripts/sign_release.py app/build/outputs/apk/release/app-release-unsigned.apk "$apk" "$version" "$code"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"
+      - name: Publish immutable GitHub release
+        if: steps.signing.outputs.configured == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.signed.outputs.tag }}
+          APK: ${{ steps.signed.outputs.apk }}
+        run: |
+          set -euo pipefail
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" | jq -s 'add')
+          previous=$(jq -r '[.[] | select(.draft == false and .prerelease == false)] | first | .tag_name // empty' <<< "$releases")
+          if [[ -n "$previous" ]]; then
+            tmp=$(mktemp -d)
+            gh release download "$previous" --pattern CaraTiempo-signing.json --dir "$tmp"
+            old=$(jq -er .signerSha256 "$tmp/CaraTiempo-signing.json")
+            new=$(jq -er .signerSha256 CaraTiempo-signing.json)
+            [[ "$old" == "$new" ]] || { echo "Signing key changed; release blocked."; exit 1; }
+            if [[ "$previous" == "$TAG" ]]; then
+              echo "Release already exists; will not overwrite it."
+              exit 0
+            fi
+            [[ $(jq -er .versionCode CaraTiempo-signing.json) -gt $(jq -er .versionCode "$tmp/CaraTiempo-signing.json") ]] || { echo "Version code must increase."; exit 1; }
+          fi
+          gh release create "$TAG" "$APK" CaraTiempo-signing.json --target "$GITHUB_SHA" --title "CaraTiempo $TAG" --notes "Signed Android release. Check for updates in Settings." --latest
       - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.configured == 'true'
         with:
-          name: CaraTiempo-v0.2.1
-          path: CaraTiempo-v0.2.1.apk
-      - run: gradle --no-daemon :app:lintDebug
+          name: ${{ steps.signed.outputs.tag }}-signed
+          path: |
+            ${{ steps.signed.outputs.apk }}
+            CaraTiempo-signing.json
