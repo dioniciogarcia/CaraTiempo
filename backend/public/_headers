@@ -36,6 +36,12 @@
   Cache-Control: no-cache
 /call-ui.js
   Cache-Control: no-cache
+/desk.js
+  Cache-Control: no-cache
+/desk.css
+  Cache-Control: no-cache
+/call-desk.css
+  Cache-Control: no-cache
 /shell.js
   Cache-Control: no-cache
 /ringer.js

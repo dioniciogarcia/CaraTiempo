@@ -1,4 +1,8 @@
-# CaraTiempo backend + browser v0.4.0
+# CaraTiempo backend + browser v0.5.0
+
+New in v0.5.0: a PC layout for windows at least 1000 px wide and 501 px tall. `desk.css` + `desk.js` hold the sidebar, the chosen contact, the incoming-call card and the settings sections; `call-desk.css` holds the call toolbar and side panel (call page from 640 px wide). Smaller windows and phones keep the previous layout, so check both when editing. Strings ending in `PC` replace the phone text on a PC. The chosen speakers are remembered (`vr2.output`). Server, signaling and media code are unchanged.
+
+## v0.4.0
 
 New in v0.4.0:
 - **One address.** Contacts (`/accounts`) stays loaded; calls, the private room and media settings open over it in a same-origin frame (`shell.js`). `/?call=`, `/?room=1` and `/#invite=` still work when opened directly. Inside the frame `app.js` joins by itself and starts the camera on video calls, as Android does.

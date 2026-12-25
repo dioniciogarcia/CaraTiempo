@@ -1,0 +1,111 @@
+/* PC layout. Everything here applies only to wide windows; phones keep style.css and accounts.css. */
+@media not all and (min-width:1000px) and (min-height:501px){.desk{display:none!important}}
+@media (min-width:1000px) and (min-height:501px){
+:root{--side:#0e1524;--sel:#1b2a47;--side-w:344px}[data-theme=light]{--side:#f4f7fb;--sel:#dde9fc}
+button,a,select,input[type=checkbox]{cursor:pointer}
+.phone{display:none!important}
+
+/* Sidebar */
+body:not(.signed-out) .account-shell{position:fixed;inset:0 auto 0 0;width:var(--side-w);max-width:none;margin:0;padding:20px 14px 0;overflow:hidden;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column}
+.account-header{padding:0 6px 0 12px;min-height:44px}.account-header h1{font-size:24px;letter-spacing:-.6px}
+.account-header .round{width:40px;height:40px;color:var(--ink)}
+#lobby{flex:1;min-height:0;display:flex;flex-direction:column}
+#addSlot{padding:16px 6px 0}
+#addSlot input{height:46px;border-radius:14px;font-size:15px;padding-left:16px;background:var(--bg)}#addSlot .field .round{right:2px;bottom:2px;width:42px;height:42px}
+#addSlot #results .contact{margin-top:6px}
+.side-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:12px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+#lobby .message{margin:12px 6px 0;padding:11px 14px;border-radius:14px;font-size:14px}
+.contact-list h2,.list-head h2{font-size:14px;font-weight:700;letter-spacing:0;color:var(--muted)}
+.contact-list h2,.list-head{margin:22px 12px 4px}.list-head h2{margin:0}.list-head .text{min-height:28px}
+.side-list .contact,#addSlot .contact{min-height:60px;gap:12px;padding:0 8px 0 12px;border-radius:16px}
+.side-list .contact:hover{background:color-mix(in srgb,var(--sel) 55%,transparent)}
+.side-list .contact.selected{background:var(--sel)}
+.side-list .avatar,#addSlot .avatar{width:40px;height:40px;font-size:16px;margin:10px 0}
+.contacts-page .side-list .contact-body,.contacts-page #addSlot .contact-body{box-shadow:none;gap:4px}
+.side-list .contact-title h3{font-size:16px}.side-list .contact-title p,.side-list .contact-title[data-live]::after{font-size:13px}
+.side-list .contact-title[data-live]::after{content:attr(data-live);color:var(--accent);font-weight:500}
+.side-list .round{width:40px;height:40px;background:none}.side-list .round:hover{background:var(--button)}.side-list .round::before{width:20px!important;height:20px!important}
+.side-list .pill.small{min-height:36px;padding:4px 14px;font-size:14px}.side-list .contact .text{font-size:14px;padding:0 6px}
+.empty{padding:6px 12px;font-size:15px}
+.notify{margin:18px 6px 0;padding:16px;border-radius:20px;background:var(--button)}.notify h2{font-size:16px}.notify p{font-size:14px}.notify .pill.quiet{background:var(--side)}.notify .pill{min-height:42px}
+#reach{padding:8px 12px;font-size:13px}body:not([data-notify=none],[data-notify=blocked]) #reach{display:none}
+.in-call .side-list .round,.in-call .side-list .pill{opacity:.35;pointer-events:none}
+.me-row{display:flex!important;align-items:center;gap:12px;flex:none;width:100%;min-height:60px;margin:8px 0 14px;padding:0 12px;border-radius:16px;text-align:left}
+.me-row[hidden]{display:none!important}
+.me-row:hover{background:var(--sel)}.me-row .avatar{width:40px;height:40px;font-size:16px}
+.me-row .grow{flex:1;min-width:0}.me-row strong{display:block;font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.me-row small{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:13px;font-weight:400}
+.me-row .icon{color:var(--muted)}
+
+/* Stage: the chosen contact */
+.stage{position:fixed;inset:0 0 0 var(--side-w);overflow:hidden;color:#fff;display:block!important;background:linear-gradient(rgba(8,14,30,.1) 45%,rgba(8,14,30,.8) 84%),#24344f url(/images/wide.webp) 60% 50%/cover}
+.signed-out .stage{display:none!important}
+.stage-foot{position:absolute;inset:auto 48px 44px;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:28px 32px}
+.stage h1{font-size:clamp(56px,6vw,96px);line-height:1.1;font-weight:700;letter-spacing:-.036em;margin-bottom:20px;overflow-wrap:anywhere}
+.stage.nobody h1{font-size:clamp(36px,3.6vw,56px);max-width:14em}
+.stage-calls{display:flex;gap:12px}.stage-calls .pill{padding:8px 28px;font-size:17px}.stage-calls .pill:hover{filter:brightness(1.08)}
+.stage.nobody .stage-devices{display:none}
+.pill.white{background:#fff;color:#0f172a}
+.stage-remove{position:absolute;top:24px;right:24px;min-height:40px;padding:0 18px;border-radius:20px;background:rgba(12,20,38,.62);color:#fff;font-size:14px;font-weight:600}.stage-remove:hover{background:rgba(12,20,38,.85)}
+.stage-devices{display:flex;gap:12px;flex-wrap:wrap}
+.device{display:flex;align-items:center;gap:12px;height:60px;padding:0 16px;border-radius:18px;background:rgba(12,20,38,.72)}
+.device .icon{color:#c6d2e4;width:21px;height:21px}.device label{display:block;font-size:13px;line-height:17px;color:#c6d2e4}
+.device select{border:0;background:none;color:#fff;color-scheme:dark;font-size:15px;font-weight:600;padding:0;margin-left:-4px;width:150px;text-overflow:ellipsis}.device option{background:#141d2e;color:#fff}
+
+/* Calls and the private room sit on the stage; live video takes the whole window */
+.screen{left:var(--side-w);width:calc(100% - var(--side-w));transition:none}
+.frame-wide .screen{left:0;width:100%}
+
+/* An incoming call is a card in the corner */
+.incoming{inset:28px 28px auto auto;width:400px;padding:22px;border-radius:30px;background:#162136;box-shadow:0 24px 70px rgba(4,8,20,.6);display:grid!important;grid-template-columns:72px 1fr;grid-template-rows:auto auto auto;column-gap:16px;justify-items:start;align-items:start;text-align:left;animation:arrive .35s var(--ease)}
+.incoming[hidden]{display:none!important}
+.incoming h2{grid-column:2;font-size:26px;letter-spacing:-.6px;padding-top:4px}.incoming>p{grid-column:2;font-size:16px;color:#c6d2e4}
+.incoming .avatar{grid-column:1;grid-row:1/span 2;width:72px;height:72px;font-size:28px;margin:0;background:#2a4372;animation-name:ring-small}
+@keyframes ring-small{0%{box-shadow:0 0 0 0 rgba(111,176,255,.5)}80%,100%{box-shadow:0 0 0 11px rgba(111,176,255,0)}}
+body:has(#incoming:not([hidden])) .stage-remove{visibility:hidden}
+.incoming .more{grid-column:1/-1;margin:14px 0 0}
+.incoming-actions{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:none;margin-top:22px}
+.incoming-actions .control{flex-direction:row;justify-content:center;width:auto;height:54px;border-radius:27px;background:var(--c);font-size:16px;font-weight:600}
+.incoming-actions .control::before{width:22px;height:22px;border-radius:0;background:var(--i) center/contain no-repeat}
+.incoming-actions .control:hover{filter:brightness(1.1)}
+@keyframes arrive{from{opacity:0;transform:translateY(-16px)}}
+
+/* Windows instead of bottom sheets */
+.contacts-page .sheet{inset:0;margin:auto;width:440px;height:fit-content;border-radius:30px;padding:26px;animation:pop .22s var(--ease)}
+.contacts-page .sheet.closing{animation:fade .16s reverse forwards}
+@keyframes pop{from{opacity:0;transform:scale(.96)}}
+
+/* Settings */
+#settings{padding:0;background:var(--bg);animation:fade .18s}#settings.closing{animation:fade .15s reverse forwards}
+#settings[open]{display:flex}
+#settings>*{max-width:none;margin:0}
+.settings-nav{display:flex!important;flex-direction:column;flex:none;width:var(--side-w);height:100%;padding:20px 14px 14px;background:var(--side);border-right:1px solid var(--line)}
+.settings-nav .top{display:flex;align-items:center;gap:12px;padding:0 6px;margin-bottom:22px;font-size:24px;font-weight:800;letter-spacing:-.6px}.settings-nav .top .round{width:40px;height:40px;color:var(--ink)}
+.nav-item{display:flex;align-items:center;gap:14px;width:100%;min-height:48px;margin-bottom:4px;padding:0 14px;border-radius:14px;font-size:15px;font-weight:600;text-align:left}
+.nav-item::before{content:"";flex:none;width:21px;height:21px;background:var(--muted);-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
+.nav-item:hover{background:color-mix(in srgb,var(--sel) 55%,transparent)}.nav-item[aria-current]{background:var(--sel)}.nav-item[aria-current]::before{background:var(--accent)}
+#settingsSignOut{margin:auto 0 0;color:var(--danger)}#settingsSignOut::before{background:currentColor}
+.settings-body{flex:1;min-width:0;height:100%;overflow-y:auto;padding:44px 56px;position:relative}
+.settings-body>*{max-width:760px}
+#sectionTitle{font-size:36px;font-weight:800;letter-spacing:-1px;margin-bottom:22px}
+.settings-body .group{padding:0 24px}
+.settings-body [data-s]{display:none}
+[data-section=account] [data-s=account],[data-section=notify] [data-s=notify],[data-section=look] [data-s=look]{display:block}
+[data-s][hidden]{display:none!important}
+.settings-body .set-row{min-height:68px;font-size:16px}
+#mediaFrame{display:block!important;position:absolute;inset:112px 0 0;width:100%;max-width:none;height:calc(100% - 112px);border:0;background:var(--bg);color-scheme:normal}#mediaFrame[hidden]{display:none!important}
+#logout{display:none}
+
+/* Sign in: picture on one side, form on the other */
+.signed-out #login{display:block;padding:0;background:var(--bg);color:var(--ink);--field:var(--side)}
+.signed-out{background:var(--bg)}
+#login::before{inset:0 43% 0 0;z-index:0;background:url(/images/wide.webp) 62% 50%/cover}
+.login-inner{position:absolute;inset:0 0 0 57%;width:auto;max-width:none;display:flex;flex-direction:column;justify-content:center;padding:40px max(48px,calc((43vw - 400px)/2))}
+#login h1{font-size:48px;letter-spacing:-1.6px}.login-sub{color:var(--muted);font-size:18px;margin-bottom:30px}
+#credentials{gap:18px}#credentials .hint{color:var(--muted)}
+}
+/* Theme colors for the sign-in page, which phones always show dark */
+@media (min-width:1000px) and (min-height:501px){
+#login{--ink:#f2f6fc;--muted:#a9b6ca;--field-line:#8593aa;--bg:#080d18;--side:#0e1524}
+#login .login-room{color:var(--accent)}#switch{color:var(--accent)}
+}

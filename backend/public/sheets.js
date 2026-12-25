@@ -1,5 +1,6 @@
 // Bottom sheets and full-screen panels, built on the browser's own <dialog>.
-export function openSheet(id){const d=document.getElementById(id);if(d&&!d.open)d.showModal();return d}
+// data-dock names the window size where a sheet becomes a side panel that leaves the rest usable.
+export function openSheet(id){const d=document.getElementById(id);if(d&&!d.open){if(d.dataset.dock&&matchMedia(d.dataset.dock).matches)d.show();else d.showModal()}return d}
 export function closeSheet(d){
  if(typeof d==='string')d=document.getElementById(d);
  if(!d?.open||d.classList.contains('closing'))return;

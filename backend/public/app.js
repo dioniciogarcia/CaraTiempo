@@ -34,8 +34,8 @@ strings.en.accountInvalid='Call unavailable or account expired. Return to Contac
 if(accountCall){strings.en.room='Contact call';strings.es.room='Llamada de contacto';strings.en.join='Join';strings.es.join='Entrar';strings.en.leave='End';strings.es.leave='Finalizar';}
 strings.en.callEnded='Call ended.';strings.es.callEnded='Llamada finalizada.';
 strings.en.deviceBusy='Already in this call on another device.';strings.es.deviceBusy='Ya estás en esta llamada en otro dispositivo.';
-Object.assign(strings.en,{back:'Back to Contacts',close:'Close',settingsShort:'Settings',details:'Call details',sound:'Sound',fit:'Show the whole video',fill:'Fill the screen',cameraPrompt:'Turn on camera',theme:'Appearance',themeSystem:'Same as phone',themeLight:'Light',themeDark:'Dark',language:'Language',videoTitle:'Video',audioTitle:'Audio',micTitle:'Microphone',connectionTitle:'Connection',minimum:'Lowest',maximum:'Highest',invited:'You’re invited',cancel:'Cancel',voiceCall:'CaraTiempo voice call',videoCall:'CaraTiempo video call'});
-Object.assign(strings.es,{back:'Volver a Contactos',close:'Cerrar',settingsShort:'Ajustes',details:'Detalles de la llamada',sound:'Sonido',fit:'Ver el video completo',fill:'Llenar la pantalla',cameraPrompt:'Activar cámara',theme:'Apariencia',themeSystem:'Igual que el teléfono',themeLight:'Claro',themeDark:'Oscuro',language:'Idioma',videoTitle:'Video',audioTitle:'Audio',micTitle:'Micrófono',connectionTitle:'Conexión',minimum:'Mínimo',maximum:'Máximo',invited:'Te invitaron',cancel:'Cancelar',voiceCall:'Llamada de voz de CaraTiempo',videoCall:'Videollamada de CaraTiempo'});
+Object.assign(strings.en,{floating:'Small floating window',showContacts:'Show contacts',hideContacts:'Hide contacts',micTestLink:'Test your microphone',back:'Back to Contacts',close:'Close',settingsShort:'Settings',details:'Call details',sound:'Sound',fit:'Show the whole video',fill:'Fill the screen',cameraPrompt:'Turn on camera',theme:'Appearance',themeSystem:'Same as phone',themeLight:'Light',themeDark:'Dark',language:'Language',videoTitle:'Video',audioTitle:'Audio',micTitle:'Microphone',connectionTitle:'Connection',minimum:'Lowest',maximum:'Highest',invited:'You’re invited',cancel:'Cancel',voiceCall:'CaraTiempo voice call',videoCall:'CaraTiempo video call'});
+Object.assign(strings.es,{floating:'Ventana flotante pequeña',showContacts:'Mostrar contactos',hideContacts:'Ocultar contactos',micTestLink:'Prueba tu micrófono',back:'Volver a Contactos',close:'Cerrar',settingsShort:'Ajustes',details:'Detalles de la llamada',sound:'Sonido',fit:'Ver el video completo',fill:'Llenar la pantalla',cameraPrompt:'Activar cámara',theme:'Apariencia',themeSystem:'Igual que el teléfono',themeLight:'Claro',themeDark:'Oscuro',language:'Idioma',videoTitle:'Video',audioTitle:'Audio',micTitle:'Micrófono',connectionTitle:'Conexión',minimum:'Mínimo',maximum:'Máximo',invited:'Te invitaron',cancel:'Cancelar',voiceCall:'Llamada de voz de CaraTiempo',videoCall:'Videollamada de CaraTiempo'});
 if(accountCall){
  // The one who placed the call hears it ringing; the one who answered is just connecting.
  strings.en.waitingMsg=callContext?.outgoing?'Calling…':'Connecting…';strings.es.waitingMsg=callContext?.outgoing?'Llamando…':'Conectando…';
@@ -60,7 +60,7 @@ if(invite||accountCall){
 $('remember').onchange=()=>{if(!$('remember').checked)save('password',null)};
 $('theme').value=window.ctTheme.get();
 $('theme').onchange=()=>window.ctTheme.set($('theme').value);
-let outputs=[],outputId='',outputStatus='',outputBusy=false,micSpeaker='',micStatus='',speakerMicStatus='';
+let savedOutput=read('output',''),outputs=[],outputId='',outputStatus='',outputBusy=false,micSpeaker='',micStatus='',speakerMicStatus='';
 const canRoute=()=>typeof $('remote').setSinkId==='function';
 function renderOutput(){
  const selected=outputs.find(x=>x.id===outputId);
@@ -140,6 +140,8 @@ async function refreshOutputs(){
  if(outputId&&!outputs.some(o=>o.id===outputId)){
   const result=await setOutput($('remote'),'');if(result.ok){outputId=result.id;outputStatus='outputGone'}else outputStatus='outputFailed';
  }
+ // Use the speakers chosen last time, once, if they are connected.
+ if(savedOutput&&!outputId){const id=savedOutput;if(outputs.some(o=>o.id===id)){savedOutput='';const result=await setOutput($('remote'),id);if(result.ok)outputId=result.id}}
  select.value=outputId;renderOutput()
  }catch{renderOutput()}
 }
@@ -147,7 +149,7 @@ async function chooseOutput(id){
  if(outputBusy)return;outputBusy=true;renderOutput();
  try{
  const result=await setOutput($('remote'),id);
- if(result.ok){outputId=result.id;outputStatus='outputSelected';await refreshOutputs()}else outputStatus=result.reason==='unsupported'?'outputUnsupported':'outputFailed';
+ if(result.ok){outputId=result.id;savedOutput='';save('output',outputId);outputStatus='outputSelected';await refreshOutputs()}else outputStatus=result.reason==='unsupported'?'outputUnsupported':'outputFailed';
  }finally{outputBusy=false;$('outputDevice').value=outputId;renderOutput()}
 }
 $('outputToggle').onclick=()=>{$('outputPanel').showModal();refreshOutputs()};
