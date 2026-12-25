@@ -271,14 +271,29 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
             capturer!!.startCapture(quality.width,quality.height,quality.fps)
             videoTrack=factory.createVideoTrack("camera",videoSource!!)
             videoSender?.setTrack(videoTrack,false);cap()
-            Calls.update{it.copy(camera=true,local=videoTrack)}
+            Calls.update{it.copy(camera=true,local=videoTrack,cameraFront=cameras.isFrontFacing(device),switchingCamera=false)}
             send("media","pair" to pair,"camera" to true)
         }catch(e:Exception){stopCamera();Calls.update{it.copy(status="Camera unavailable; voice remains active")}}
     }
-    fun flip(){capturer?.switchCamera(null)}
+    fun flip(){
+        val current=capturer?:return
+        if(Calls.state.value.switchingCamera)return
+        Calls.update{it.copy(switchingCamera=true)}
+        val callback=object:CameraVideoCapturer.CameraSwitchHandler{
+            override fun onCameraSwitchDone(isFrontCamera:Boolean){
+                main.post{if(!stopped&&capturer===current)Calls.update{it.copy(cameraFront=isFrontCamera,switchingCamera=false)}}
+            }
+            override fun onCameraSwitchError(errorDescription:String){
+                main.post{if(!stopped&&capturer===current)Calls.update{it.copy(switchingCamera=false,status="Could not switch camera")}}
+            }
+        }
+        runCatching{current.switchCamera(callback)}.onFailure{
+            Calls.update{it.copy(switchingCamera=false,status="Could not switch camera")}
+        }
+    }
     private fun stopCamera(){
         videoSender?.setTrack(null,false)
-        Calls.update{it.copy(camera=false,local=null)}
+        Calls.update{it.copy(camera=false,local=null,switchingCamera=false)}
         runCatching{capturer?.stopCapture()};runCatching{capturer?.dispose()};capturer=null
         // Renderer bindings are detached by the UI when the state clears.
         videoTrack?.dispose();videoTrack=null;videoSource?.dispose();videoSource=null;helper?.dispose();helper=null

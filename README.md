@@ -1,7 +1,7 @@
-# CaraTiempo Android 0.1.1 — native source preview
+# CaraTiempo Android 0.1.2 — native source preview
 
 Native Android (Kotlin / Compose / WebRTC), no WebView. Designed for Galaxy S25+ and Android 12+.
-A test build is compiled by GitHub Actions. Device testing is still required. Version 0.1.1 fixes a pre-authentication heartbeat race that could incorrectly reject a valid room password.
+A test build is compiled by GitHub Actions. Device testing is still required. Version 0.1.2 adds immersive video, floating touch controls, screen-awake behavior, and a camera-facing aware local preview. Version 0.1.1 fixed the pre-authentication heartbeat race.
 
 ## 1. Update the existing website
 First deploy the separate Voice Room website v0.4.0 ZIP using UPDATE.cmd. Keep the existing Worker name and ROOM_PASSWORD. No new backend or paid media server is required. Do not deploy over an active call.
@@ -10,7 +10,7 @@ First deploy the separate Voice Room website v0.4.0 ZIP using UPDATE.cmd. Keep t
 ### GitHub Actions (recommended on Windows, no local Android Studio needed)
 1. Open the existing CaraTiempo repository.
 2. Go to Actions > Build Android APK > Run workflow (or push to main).
-3. After the workflow succeeds, download the artifact CaraTiempo-v0.1.1 and extract CaraTiempo-v0.1.1.apk. Artifacts are debug-signed. GitHub-hosted debug signing keys can change across builds; until a stable signing key is configured, uninstall/reinstall may be necessary, clearing settings.
+3. After the workflow succeeds, download the artifact CaraTiempo-v0.1.2 and extract CaraTiempo-v0.1.2.apk. Artifacts are debug-signed. GitHub-hosted debug signing keys can change across builds; until a stable signing key is configured, uninstall/reinstall may be necessary, clearing settings.
 
 ### Local alternative
 Install Android Studio and use its SDK Manager to install Android SDK Platform 35 and Build Tools 35.0.0. Install JDK 17 and Gradle 8.9 (or use Android Studio's Gradle integration with Gradle 8.9). Open this folder as a project; sync Gradle. Build > Build APK(s), or run gradle :app:assembleDebug. APK path: app/build/outputs/apk/debug/app-debug.apk.
