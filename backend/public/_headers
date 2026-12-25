@@ -1,0 +1,21 @@
+/app.js
+  Cache-Control: no-cache
+/pcm.js
+  Cache-Control: no-cache
+/pcm-format.js
+  Cache-Control: no-cache
+/pcm-worklet.js
+  Cache-Control: no-cache
+/media.js
+  Cache-Control: no-cache
+/style.css
+  Cache-Control: no-cache
+/
+  Cache-Control: no-cache
+/accounts.html
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'
+/accounts-web.js
+  Cache-Control: no-cache
+/accounts.css
+  Cache-Control: no-cache

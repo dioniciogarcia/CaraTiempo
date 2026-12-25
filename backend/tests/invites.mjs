@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {Room} from '../worker.js';
+const clients=[];
+const room=new Room({getWebSockets:()=>clients},{ROOM_PASSWORD:'test'});
+const id=()=>crypto.randomUUID();
+function socket(){let a={state:'new',ip:id(),lastSeen:Date.now()};const s={readyState:1,messages:[],serializeAttachment(x){a=structuredClone(x)},deserializeAttachment(){return a},send(m){this.messages.push(JSON.parse(m))},close(){this.readyState=3}};clients.push(s);return s}
+const send=(s,m)=>room.webSocketMessage(s,JSON.stringify(m));
+const tokenOf=s=>s.messages.findLast(m=>m.type==='invited').token;
+const owner=socket(),guest=socket(),guestId=id();
+await send(owner,{type:'join',password:'test',deviceId:id()});
+await send(owner,{type:'invite'});
+const token=tokenOf(owner);assert.match(token,/^[a-f0-9]{64}$/);assert.notEqual(owner.deserializeAttachment().inviteHash,token);
+const wrong=socket();await send(wrong,{type:'join',invite:'a'.repeat(64),deviceId:id()});assert.equal(wrong.messages.at(-1).code,'invite');
+await send(guest,{type:'join',invite:token,deviceId:guestId,reset:true});assert.equal(room.peers().length,2);
+await send(guest,{type:'invite'});assert.equal(guest.messages.at(-1).type,'inviteError');
+const second=socket();await send(second,{type:'join',invite:token,deviceId:id()});assert.equal(second.messages.at(-1).code,'invite');
+const rejoin=socket();await send(rejoin,{type:'join',invite:token,deviceId:guestId});assert.equal(room.peers().length,2);assert.equal(guest.readyState,3);
+await send(owner,{type:'leave'});assert.equal(rejoin.messages.at(-1).code,'inviteEnded');assert.equal(room.peers().length,0);
+const stale=socket();await send(stale,{type:'join',invite:token,deviceId:guestId});assert.equal(stale.messages.at(-1).code,'invite');
+const owner2=socket();await send(owner2,{type:'join',password:'test',deviceId:id()});await send(owner2,{type:'invite'});const expired=tokenOf(owner2);owner2.serializeAttachment({...owner2.deserializeAttachment(),inviteExpires:Date.now()-1});const late=socket();await send(late,{type:'join',invite:expired,deviceId:id()});assert.equal(late.messages.at(-1).code,'invite');
+await send(owner2,{type:'invite'});const one=tokenOf(owner2);await send(owner2,{type:'invite'});const two=tokenOf(owner2);assert.notEqual(one,two);const revoked=socket();await send(revoked,{type:'join',invite:one,deviceId:id()});assert.equal(revoked.messages.at(-1).code,'invite');
+const g1=socket(),g2=socket();await Promise.all([send(g1,{type:'join',invite:two,deviceId:id()}),send(g2,{type:'join',invite:two,deviceId:id()})]);assert.equal(room.peers().length,2);assert.equal([g1,g2].filter(g=>g.deserializeAttachment().state==='ready').length,1);
+console.log('Invitation tests passed: owner-only creation, passwordless guest, hash, expiry, single guest, rejoin, revocation, simultaneous redemption.');

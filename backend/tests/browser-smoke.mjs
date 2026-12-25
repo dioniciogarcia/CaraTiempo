@@ -1,0 +1,56 @@
+// Optional development smoke test. Requires Playwright and Chromium.
+import {createRequire} from 'node:module';
+const {chromium}=createRequire(import.meta.url)('playwright');
+import {Room} from '../worker.js';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import assert from 'node:assert/strict';
+const server=createServer(async(req,res)=>{
+ try{const path=new URL(req.url,'http://localhost').pathname;
+ const data=await readFile(new URL('../public'+(path==='/'?'/index.html':path),import.meta.url));
+ const mime=path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':path.endsWith('.png')?'image/png':path.endsWith('.json')?'application/json':'text/html';
+ res.writeHead(200,{'Content-Type':mime});res.end(data)}
+ catch{res.writeHead(404);res.end()}
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const base='http://127.0.0.1:'+server.address().port;
+const sockets=new Set(),room=new Room({getWebSockets:()=>[...sockets]},{ROOM_PASSWORD:'test-only'});
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required']});
+async function page(){
+ const context=await browser.newContext({permissions:['microphone'],locale:'en-US',viewport:{width:390,height:844}});
+ const p=await context.newPage();p.on('pageerror',e=>console.error('PAGE ERROR',e));
+ await p.routeWebSocket('**/socket',route=>{
+  let a={state:'new',ip:'127.0.0.1'};
+  const s={readyState:1,serializeAttachment:x=>a=x,deserializeAttachment:()=>a,send:m=>route.send(m),close:(code,reason)=>{if(s.readyState!==1)return;s.readyState=3;sockets.delete(s);route.close({code,reason})}};
+  sockets.add(s);route.onMessage(m=>room.webSocketMessage(s,m).catch(console.error));
+  route.onClose(()=>{s.readyState=3;sockets.delete(s);room.webSocketClose(s)});
+ });
+ await p.goto(base);return p
+}
+async function join(p,password='test-only'){
+ await p.locator('#password').fill(password);await p.locator('#join').click();
+}
+async function state(p,s){await p.waitForFunction(v=>document.querySelector('#dot').dataset.state===v,s,{timeout:25000})}
+try{
+ const p1=await page(),p2=await page(),p3=await page();
+ await join(p3,'wrong');await p3.waitForFunction(()=>document.querySelector('#status').textContent.includes('Incorrect'));
+ await join(p1);await state(p1,'waiting');await join(p2);await Promise.all([state(p1,'connected'),state(p2,'connected')]);
+ await p1.waitForFunction(()=>document.querySelector('#rtt').textContent!=='—');
+ await p1.waitForFunction(()=>document.querySelector('#engineBadge').textContent==='PCM active',{},{timeout:15000});
+ await p2.waitForFunction(()=>document.querySelector('#engineBadge').textContent==='PCM active',{},{timeout:15000});
+ await p1.locator('#camera').click();
+ await p2.waitForFunction(()=>!document.querySelector('#videoStage').hidden,{},{timeout:15000});
+ await p2.waitForFunction(()=>document.querySelector('#remoteVideo').videoWidth>0,{},{timeout:15000});
+ await p1.locator('#camera').click();
+ console.log('Two-peer WebRTC connected:',await p1.locator('#rtt').textContent(),await p1.locator('#route').textContent());
+ await join(p3);await p3.waitForFunction(()=>document.querySelector('#status').textContent.includes('full'));
+ await p1.locator('#mute').click();assert.equal(await p1.locator('#mute').textContent(),'Unmute mic');
+ await p1.locator('#language').click();assert.equal(await p1.locator('#leave').textContent(),'Salir de la sala');
+ await p1.locator('#theme').click();
+ await p1.screenshot({path:'/tmp/voice-room-mobile.png',fullPage:true});
+ await p2.locator('#leave').click();await state(p1,'waiting');
+ await join(p2);await Promise.all([state(p1,'connected'),state(p2,'connected')]);
+ console.log('Rejoin, room capacity, password, mute, language, theme passed.');
+ await p1.locator('#leave').click();await p2.locator('#leave').click();
+}finally{await browser.close();server.close()}

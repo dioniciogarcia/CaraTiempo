@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
 import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
 
@@ -48,19 +50,27 @@ private val Quiet=Color(0xFFA7AFBC)
 private val Paper=Color(0xFFF4F6F8)
 private val CallGlass=Color(0xFF151820).copy(alpha=.78f)
 class MainActivity:ComponentActivity(){
-    private var pending:Pair<String,Boolean>?=null
+    private var pending:CallLaunch?=null
     private val permissions=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){
         val p=pending;pending=null
         if(p!=null&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED){
-            startForegroundService(Intent(this,CallService::class.java).putExtra("password",p.first).putExtra("video",p.second))
-        }else Calls.update{it.copy(status="Microphone permission is required")}
+            launchCall(p)
+        }else {
+            Calls.update{it.copy(status="Microphone permission is required")}
+            if(p!=null&&p.room.isNotEmpty())lifecycleScope.launch{
+                runCatching{AccountApi.request("calls/end",p.credential,org.json.JSONObject().put("id",p.room))}
+            }
+        }
     }
-    private fun start(pass:String,video:Boolean){
-        pending=pass to video
+    private fun launchCall(call:CallLaunch){
+        startForegroundService(Intent(this,CallService::class.java).putExtra("password",call.credential).putExtra("video",call.video).putExtra("room",call.room).putExtra("name",call.name))
+    }
+    private fun start(call:CallLaunch){
+        pending=call
         val needed=mutableListOf(Manifest.permission.RECORD_AUDIO,Manifest.permission.CAMERA,Manifest.permission.BLUETOOTH_CONNECT)
         if(Build.VERSION.SDK_INT>=33)needed.add(Manifest.permission.POST_NOTIFICATIONS)
         val missing=needed.filter{checkSelfPermission(it)!=PackageManager.PERMISSION_GRANTED}
-        if(missing.isEmpty()){pending=null;startForegroundService(Intent(this,CallService::class.java).putExtra("password",pass).putExtra("video",video))}
+        if(missing.isEmpty()){pending=null;launchCall(call)}
         else permissions.launch(missing.toTypedArray())
     }
     private fun applyCallWindow(active:Boolean){
@@ -92,6 +102,7 @@ class MainActivity:ComponentActivity(){
             MaterialTheme(colorScheme=darkColorScheme(primary=Mint,onPrimary=Ink,background=Ink,surface=Panel,onSurface=Paper,onBackground=Paper,secondary=Quiet)){
                 val state by Calls.state.collectAsStateWithLifecycle()
                 var settings by remember{mutableStateOf(false)}
+                var legacy by remember{mutableStateOf(false)}
                 var password by remember{mutableStateOf(SecretStore.read(this@MainActivity))}
                 var rememberPassword by remember{mutableStateOf(password.isNotEmpty())}
                 var showPassword by remember{mutableStateOf(false)}
@@ -125,7 +136,10 @@ class MainActivity:ComponentActivity(){
                                 Icon(if(settings)Icons.Rounded.Close else Icons.Rounded.Settings,if(settings)"Close settings" else "Settings")
                             }
                         }
-                        if(settings)SettingsScreen(onForget={SecretStore.clear(this@MainActivity);password="";rememberPassword=false}) else {
+                        if(settings)SettingsScreen(onForget={SecretStore.clear(this@MainActivity);password="";rememberPassword=false}) else if(!legacy){
+                            AccountsPanel(onCall={start(it)},onLegacy={legacy=true})
+                        } else {
+                            TextButton(onClick={legacy=false}){Text("Back to contacts")}
                             Spacer(Modifier.height(32.dp))
                             Text("Private calls",color=Quiet,fontSize=14.sp)
                             Spacer(Modifier.height(14.dp))
@@ -133,7 +147,7 @@ class MainActivity:ComponentActivity(){
                                 Column(Modifier.padding(24.dp).fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
                                     Spacer(Modifier.height(4.dp))
                                     Avatar("L",96)
-                                    Spacer(Modifier.height(16.dp));Text(state.contact.name,fontSize=30.sp,fontWeight=FontWeight.SemiBold)
+                                    Spacer(Modifier.height(16.dp));Text("Lucy",fontSize=30.sp,fontWeight=FontWeight.SemiBold)
                                     Text("Invite by private link",color=Quiet,fontSize=14.sp)
                                     Spacer(Modifier.height(26.dp))
                                     Button(onClick={video=false;showPassword=true},modifier=Modifier.fillMaxWidth().height(56.dp),shape=RoundedCornerShape(17.dp)){
@@ -157,7 +171,7 @@ class MainActivity:ComponentActivity(){
                 }
                 if(showPassword)AlertDialog(onDismissRequest={showPassword=false},title={Text("Open your room")},text={
                     Column{Text("Enter your existing room password. Lucy won't need it.");Spacer(Modifier.height(12.dp));OutlinedTextField(value=password,onValueChange={password=it},label={Text("Room password")},singleLine=true,visualTransformation=PasswordVisualTransformation());Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked=rememberPassword,onCheckedChange={rememberPassword=it});Text("Remember on this phone")}}
-                },confirmButton={TextButton(enabled=password.isNotBlank(),onClick={showPassword=false;settings=false;if(rememberPassword)SecretStore.save(this@MainActivity,password)else SecretStore.clear(this@MainActivity);start(password,video);if(!rememberPassword)password=""}){Text("Continue")}},dismissButton={TextButton(onClick={showPassword=false}){Text("Cancel")}})
+                },confirmButton={TextButton(enabled=password.isNotBlank(),onClick={showPassword=false;settings=false;if(rememberPassword)SecretStore.save(this@MainActivity,password)else SecretStore.clear(this@MainActivity);start(CallLaunch(password,video));if(!rememberPassword)password=""}){Text("Continue")}},dismissButton={TextButton(onClick={showPassword=false}){Text("Cancel")}})
             }
         }
     }

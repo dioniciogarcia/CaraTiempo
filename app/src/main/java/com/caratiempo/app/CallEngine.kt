@@ -36,6 +36,8 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
     private var videoTrack:VideoTrack?=null
     private var stopped=false
     private var password=""
+    private var room=""
+    private var contactName="Lucy"
     private var quality=Preferences.quality(context,Preferences.wifi(context))
     private var reconnects=0
     private var requestInvite=true
@@ -84,12 +86,12 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
         audioTrack=factory.createAudioTrack("voice",audioSource)
         audioTrack.setEnabled(true)
     }
-    fun start(pass:String,video:Boolean){
-        password=pass;wantCamera=video
+    fun start(pass:String,video:Boolean,roomId:String="",name:String="Lucy"){
+        password=pass;room=roomId;contactName=name;requestInvite=room.isEmpty();wantCamera=video
         audio.mode=AudioManager.MODE_IN_COMMUNICATION
         val headset=available().firstOrNull{it.type in listOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO,AudioDeviceInfo.TYPE_BLE_HEADSET,AudioDeviceInfo.TYPE_WIRED_HEADSET,AudioDeviceInfo.TYPE_USB_HEADSET)}
         if(headset!=null)route(headset.id) else available().firstOrNull{it.type==AudioDeviceInfo.TYPE_BUILTIN_SPEAKER}?.let{route(it.id)}
-        Calls.update{it.copy(active=true,status="Opening private room…",quality=quality.label)}
+        Calls.update{it.copy(active=true,status="Opening private room…",quality=quality.label,contact=Contact(room.ifEmpty{"lucy"},contactName))}
         if(video)toggleCamera()
         connect()
         main.post(tick)
@@ -117,9 +119,9 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
     private fun connect(){
         if(stopped)return
         signalingGate.reset()
-        socket=client.newWebSocket(Request.Builder().url(BASE.replace("https://","wss://")+"/socket").build(),object:WebSocketListener(){
+        socket=client.newWebSocket(Request.Builder().url(BASE.replace("https://","wss://")+"/socket"+if(room.isNotEmpty())"/"+room else "").build(),object:WebSocketListener(){
             override fun onOpen(ws:WebSocket,response:Response){main.post{if(socket===ws&&!stopped){
-                lastPong=System.currentTimeMillis();send("join","password" to password,"deviceId" to Preferences.device(context),"mode" to "auto")
+                lastPong=System.currentTimeMillis();send("join",(if(room.isEmpty())"password" else "accountToken") to password,"deviceId" to Preferences.device(context),"mode" to "auto")
             }}}
             override fun onMessage(ws:WebSocket,text:String){main.post{if(socket===ws&&!stopped)runCatching{handle(JSONObject(text))}.onFailure{fail("Signaling error")}}}
             override fun onFailure(ws:WebSocket,t:Throwable,response:Response?){main.post{lost(ws)}}
@@ -130,7 +132,7 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
         if(stopped||socket!==ws)return
         socket=null;signalingGate.reset();closePeer();lastPong=0
         if(reconnects++>=3){fail("Connection lost. Please call again.");return}
-        requestInvite=true
+        requestInvite=room.isEmpty()
         Calls.update{it.copy(status="Reconnecting…",connected=false,invite=null,canInvite=false)}
         main.postDelayed({connect()},1500L*reconnects)
     }
@@ -154,14 +156,14 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
                     val list=if(urls is JSONArray)(0 until urls.length()).map{urls.getString(it)}else listOf(urls.toString())
                     list.map{u->PeerConnection.IceServer.builder(u).setUsername(o.optString("username")).setPassword(o.optString("credential")).createIceServer()}
                 }
-                Calls.update{it.copy(status="Waiting for Lucy",canInvite=true)}
+                Calls.update{it.copy(status="Waiting for "+contactName,canInvite=room.isEmpty())}
                 if(requestInvite){requestInvite=false;send("invite")}
             }
-            "invited"->{val link=BASE+"/#invite="+m.getString("token");Calls.update{it.copy(invite=link,shareId=it.shareId+1,status="Waiting for Lucy")}}
+            "invited"->{val link=BASE+"/#invite="+m.getString("token");Calls.update{it.copy(invite=link,shareId=it.shareId+1,status="Waiting for "+contactName)}}
             "inviteError"->Calls.update{it.copy(status="Room already occupied; leave before making a new invitation.")}
-            "error"->fail(when(m.optString("code")){"password"->"Incorrect room password";"full"->"Room is full. Close other sessions."; "replaced"->"Session replaced";else->"Room unavailable: "+m.optString("code")})
+            "error"->fail(when(m.optString("code")){"password"->"Incorrect room password";"full"->"Room is full. Close other sessions."; "replaced"->"Session replaced";"ended"->"Call ended";"account"->"Call unavailable or sign-in expired";"deviceBusy"->"Already in this call on another device";else->"Room unavailable: "+m.optString("code")})
             "ready"->makePeer(m)
-            "left"->if(m.optString("pair")==pair){closePeer();Calls.update{it.copy(status="Waiting for Lucy",connected=false,started=0,canInvite=true)}}
+            "left"->if(m.optString("pair")==pair){closePeer();Calls.update{it.copy(status="Waiting for "+contactName,connected=false,started=0,canInvite=room.isEmpty())}}
             "offer","answer"->{
                 if(m.optString("pair")!=pair)return
                 val p=pc?:return;val desc=m.getJSONObject("sdp")

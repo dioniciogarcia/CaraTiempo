@@ -1,0 +1,27 @@
+# CaraTiempo backend + browser v0.2.0
+
+This replaces the website v0.4.0 using the same private-voice-room Worker. Existing ROOM_PASSWORD and private invite links are retained. The new SQLite Durable Object (Accounts) is added with migration v2; do not remove existing migration v1 or change the Worker name. Deploy outside an active call.
+
+## Windows
+Extract the website ZIP, close active calls, then double-click UPDATE.cmd. The script runs npm install, wrangler deploy, and checks for ACCOUNT_PEPPER; it generates a random secret only if it is absent. If it cannot inspect secrets it stops rather than overwriting the secret. If setup fails, send the errors, do not rotate ACCOUNT_PEPPER. Keep all existing secrets (ROOM_PASSWORD, optional TURN).
+
+Open https://private-voice-room.dioniciogarcia.workers.dev/accounts.html on Lucy's iPhone in Safari. Existing website URL still works for the private room. Register usernames with 3–24 letters, numbers or underscore and distinct passwords of 12–128 characters. Use exact username search, accept requests, start a call, have the other person open Contacts and join. The browser may require a tap to grant microphone permission. Video can be enabled in the call UI after connecting. Incoming calls refresh every 12 seconds while the lobby is visible. No background notifications yet.
+
+## Backend design and limits
+The small directory is a SQLite Durable Object, not a separate paid D1 database. Account calls use randomly named independent Room Durable Objects. Only authenticated participants on their registered device may join. The existing shared password room is unchanged. No media is hosted or stored by the directory. Direct WebRTC is preferred; TURN is optional and not enabled by this update. Cloudflare free-tier limits still apply.
+
+Passwords use salted PBKDF2-SHA256, 100,000 iterations (Workers WebCrypto limit), after HMAC with ACCOUNT_PEPPER. Do not rotate the pepper without a migration; it is required to verify passwords. Sessions are random 256-bit bearer credentials, stored only as hashes server-side, expire after 30 days, and are revocable. Android stores the credential using Keystore; web sessionStorage is tab-scoped but accessible to same-origin JavaScript. Account recovery is not implemented, signup is currently open with rate and capacity limits, and username search is exact-match. Device revocation prevents future authentication; it does not instantly terminate an already-negotiated P2P stream. This is a small private beta, not a hardened public service. Do not use a reused password.
+Device registration is preparation for Handoff only. Call transfer, notifications, and other platforms are not implemented yet.
+
+## Tests
+Node 22+ (node:sqlite) for accounts tests:
+```
+node tests/accounts.mjs
+node tests/signaling.mjs
+node tests/room-leases.mjs
+node tests/invites.mjs
+node tests/media.mjs
+node tests/pcm.mjs
+node tests/output.mjs
+```
+SQLite mock tests use Node's SQLite and fake WebSockets; they are not a live Workers deployment test. Browser and native device tests are still needed.

@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {outputOptions,setOutput} from '../public/output.js';
+const list=outputOptions([{kind:'audioinput',deviceId:'mic',label:'Mic'},{kind:'audiooutput',deviceId:'default',label:'Default'},{kind:'audiooutput',deviceId:'spk',label:'Built-in Speakers'},{kind:'audiooutput',deviceId:'bt',label:'Bluetooth Speaker'},{kind:'audiooutput',deviceId:'head',label:'Headphones'},{kind:'audiooutput',deviceId:'es',label:'Altavoz'}]);
+assert.deepEqual(list.map(x=>x.id),['spk','bt','head','es']);assert.deepEqual(list.filter(x=>x.speaker).map(x=>x.id),['spk','es']);
+assert.deepEqual(await setOutput({},'spk'),{ok:false,reason:'unsupported'});
+const audio={sinkId:'',async setSinkId(id){this.sinkId=id}};
+assert.deepEqual(await setOutput(audio,'spk'),{ok:true,id:'spk'});
+assert.deepEqual(await setOutput(audio,''),{ok:true,id:''});
+assert.deepEqual(await setOutput({async setSinkId(){throw new DOMException('denied','NotAllowedError')}},'spk'),{ok:false,reason:'NotAllowedError'});
+console.log('Output selection tests passed.');

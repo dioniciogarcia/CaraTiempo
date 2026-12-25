@@ -49,16 +49,16 @@ object SecretStore {
             .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE).build())
         return generator.generateKey()
     }
-    fun save(c:Context,pass:String) = runCatching{
+    fun save(c:Context,pass:String,slot:String="owner_secret") = runCatching{
         val cipher=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding").apply{init(javax.crypto.Cipher.ENCRYPT_MODE,key())}
         val bytes=cipher.iv+cipher.doFinal(pass.toByteArray(Charsets.UTF_8))
-        c.getSharedPreferences("owner_secret",Context.MODE_PRIVATE).edit().putString("secret",android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP)).apply()
+        c.getSharedPreferences(slot,Context.MODE_PRIVATE).edit().putString("secret",android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP)).apply()
     }.isSuccess
-    fun read(c:Context):String = runCatching{
-        val str=c.getSharedPreferences("owner_secret",Context.MODE_PRIVATE).getString("secret",null)?:return ""
+    fun read(c:Context,slot:String="owner_secret"):String = runCatching{
+        val str=c.getSharedPreferences(slot,Context.MODE_PRIVATE).getString("secret",null)?:return ""
         val bytes=android.util.Base64.decode(str,android.util.Base64.NO_WRAP)
         val cipher=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding").apply{init(javax.crypto.Cipher.DECRYPT_MODE,key(),javax.crypto.spec.GCMParameterSpec(128,bytes.copyOfRange(0,12)))}
         String(cipher.doFinal(bytes.copyOfRange(12,bytes.size)),Charsets.UTF_8)
     }.getOrDefault("")
-    fun clear(c:Context){c.getSharedPreferences("owner_secret",Context.MODE_PRIVATE).edit().clear().apply()}
+    fun clear(c:Context,slot:String="owner_secret"){c.getSharedPreferences(slot,Context.MODE_PRIVATE).edit().clear().apply()}
 }

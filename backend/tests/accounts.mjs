@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import worker,{Accounts,Room} from '../worker.js';
+const db=new DatabaseSync(':memory:');
+const storage={sql:{exec(q,...args){const stmt=db.prepare(q);return {toArray:()=>stmt.columns().length?stmt.all(...args):(stmt.run(...args),[])};}}};
+// Cloudflare executes SQL immediately, not only on cursor iteration.
+storage.sql.exec=(q,...args)=>{const stmt=db.prepare(q);const items=stmt.columns().length?stmt.all(...args):(stmt.run(...args),[]);return {toArray:()=>items}};
+const env={ACCOUNT_PEPPER:'test-pepper-not-a-real-secret-0123456789',ROOM_PASSWORD:'legacy'};
+const accounts=new Accounts({storage},env);
+env.ACCOUNTS={idFromName:x=>x,get:()=>({fetch:(url,opt)=>accounts.fetch(new Request(url,opt))})};
+async function req(path,body,token,ip='test'){
+ const r=await accounts.fetch(new Request('https://test'+path,{method:body===undefined?'GET':'POST',headers:{'CF-Connecting-IP':ip,...(token?{Authorization:'Bearer '+token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})}));
+ return {code:r.status,...await r.json()};
+}
+const pass='very-long-test-only-password';
+const make=(username,deviceId=crypto.randomUUID())=>({username,password:pass,deviceId,deviceName:'Test',platform:'android'});
+const a=make('Dionicio'),b=make('Lucy'),c=make('Randy');
+const aa=await req('/api/register',a),bb=await req('/api/register',b),cc=await req('/api/register',c);
+assert.equal(aa.code,200);assert.equal(bb.code,200);assert.equal(cc.code,200);
+assert.equal(db.prepare('SELECT COUNT(*) AS n FROM users WHERE password_hash=?').get(pass).n,0);
+assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sessions WHERE hash=?').get(aa.token).n,0);
+assert.equal((await req('/api/register',a)).code,409);
+assert.equal((await req('/api/login',{...a,password:'wrong-password'})).code,401);
+assert.equal((await req('/api/me',undefined)).code,401);
+assert.equal((await req('/api/search?username=Lucy',undefined,aa.token)).users[0].username,'lucy');
+assert.equal((await req('/api/calls/create',{id:bb.user.id},aa.token)).code,403);
+assert.equal((await req('/api/friends/request',{id:bb.user.id},aa.token)).code,200);
+assert.equal((await req('/api/friends/respond',{id:bb.user.id,action:'accept'},aa.token)).code,403);
+assert.equal((await req('/api/friends/respond',{id:aa.user.id,action:'accept'},bb.token)).code,200);
+assert.equal((await req('/api/friends',undefined,aa.token)).friends[0].status,'accepted');
+const call=await req('/api/calls/create',{id:bb.user.id,video:true},aa.token);
+assert.equal(call.code,200);
+assert.equal((await req('/api/calls',undefined,bb.token)).calls[0].id,call.id);
+assert.equal((await req('/internal/authorize',{room:call.id,token:cc.token,deviceId:c.deviceId})).code,403);
+assert.equal((await req('/internal/authorize',{room:call.id,token:aa.token,deviceId:b.deviceId})).code,401);
+assert.equal((await worker.fetch(new Request('https://test/internal/authorize',{method:'POST',body:'{}'}),{...env,ASSETS:{fetch:()=>new Response('not found',{status:404})}})).status,404);
+const peers=[];const room=new Room({getWebSockets:()=>peers},env);
+function sock(roomId=call.id){let a={state:'new',ip:'test',roomId};const s={readyState:1,messages:[],serializeAttachment(v){a=structuredClone(v)},deserializeAttachment(){return a},send(m){this.messages.push(JSON.parse(m))},close(){this.readyState=3}};peers.push(s);return s}
+const join=(socket,cred,deviceId)=>room.webSocketMessage(socket,JSON.stringify({type:'join',accountToken:cred,deviceId}));
+const unauth=sock();await join(unauth,cc.token,c.deviceId);assert.equal(unauth.messages.at(-1).code,'account');
+const legacy=sock();await room.webSocketMessage(legacy,JSON.stringify({type:'join',password:'legacy',deviceId:a.deviceId}));assert.equal(legacy.messages.at(-1).code,'account');
+const p=sock();await join(p,aa.token,a.deviceId);assert.equal(p.messages.at(-1).type,'joined');
+const another=make('Dionicio');const other=await req('/api/login',another);
+assert.equal((await req('/api/devices',undefined,other.token)).devices.length,2);
+const duplicate=sock();await join(duplicate,other.token,another.deviceId);assert.equal(duplicate.messages.at(-1).code,'deviceBusy');
+const q=sock();await join(q,bb.token,b.deviceId);assert.equal(q.messages.at(-1).type,'ready');
+assert.equal(p.messages.at(-1).pair,q.messages.at(-1).pair);
+assert.equal((await req('/api/calls',undefined,bb.token)).calls.length,0);
+await room.webSocketMessage(p,JSON.stringify({type:'leave'}));assert.equal(q.messages.at(-1).code,'ended');
+assert.equal((await req('/internal/authorize',{room:call.id,token:bb.token,deviceId:b.deviceId})).code,403);
+assert.equal((await req('/api/devices/revoke',{id:another.deviceId},aa.token)).code,200);
+assert.equal((await req('/api/me',undefined,other.token)).code,401);
+assert.equal((await req('/api/logout',{},aa.token)).code,200);
+assert.equal((await req('/api/me',undefined,aa.token)).code,401);
+console.log('Accounts tests passed: registration, password/session hashing, login, search, friend permissions, independent call authorization, device binding/revocation, legacy isolation and call termination.');

@@ -1,0 +1,407 @@
+import {RawAudio} from './pcm.js?v=31';
+import {VIDEO_PROFILES,opusSDP,preferCodec,capSender,cameraConstraints,bitrateDelta,tuneCamera,speakerMicId} from './media.js?v=31';
+import {outputOptions,setOutput} from './output.js';
+const $=id=>document.getElementById(id);
+const strings={
+ en:{room:'Your private room',password:'Room password',show:'Show',hide:'Hide',remember:'Remember on this device',rememberHint:'Only on a device you trust; stored in this browser.',join:'Join room',you:'You',peer:'Other person',mute:'Mute mic',unmute:'Unmute mic',leave:'Leave room',enableAudio:'Tap to hear audio',jitter:'Jitter',loss:'Lost packets',avg:'Avg',settings:'Audio & connection settings',mode:'Connection mode',auto:'Automatic',direct:'Direct only',relay:'Relay only',preset:'Opus fallback preset',balanced:'Balanced',latency:'Low latency (experimental)',high:'High quality',presetHint:'Presets are best-effort; browser support varies.',device:'Microphone',default:'System default',echo:'Echo cancellation',noise:'Noise suppression',gain:'Automatic gain control',wake:'Keep screen awake during call',next:'Audio and connection changes apply on your next join.',private:'Encrypted media · No recordings',idle:'Ready to join',idleMsg:'Join whenever you’re ready to talk.',waiting:'In room',waitingMsg:'Waiting for the other person…',connecting:'Connecting',connectingMsg:'Establishing your voice connection…',connected:'Connected',connectedMsg:'You can hear each other now.',reconnect:'Reconnecting',reconnectMsg:'Connection interrupted. Trying again…',left:'You left the room.',passwordError:'Incorrect room password.',full:'Two sessions are occupying the room. Close other tabs or reset the room if needed.',resetJoin:'Reset room and join',resetConfirm:'Disconnect everyone already in this room and start a new session?',replaced:'This session was replaced by another connection or a room reset.',expired:'Your previous connection expired. Join again.',rate:'Too many attempts. Try again in a minute.',relayError:'TURN relay is unavailable. Try Automatic or Direct only.',micError:'Microphone unavailable. Check permissions and try again.',micLost:'Microphone disconnected. Please join again.',micOn:'Mic on',micOff:'Muted',online:'Connected',offline:'Waiting',localRoute:'Direct · likely local',internetRoute:'Direct · internet',directRoute:'Direct P2P',relayRoute:'Cloudflare relay',unknownRoute:'Finding route…',good:'Good',fair:'Fair',poor:'Poor',statsNote:'RTT is network round-trip, not total voice delay.',localNote:'Local path inferred from ICE candidates.',wakeUnsupported:'Screen wake lock is unavailable in this browser.',wakeFailed:'Could not keep screen awake.',wakeOn:'Screen will stay awake while visible.',joinError:'Could not connect. Retrying…',micStarting:'Requesting microphone…',relayUnavailable:'Relay is not active on this deployment.',conflict:'Connection modes conflict. Use Automatic on both devices.',output:'Audio output',systemOutput:'System default',speaker:'Speakerphone',pickOutput:'Choose device',outputUnsupported:'This browser does not expose audio output switching. Use your phone or computer audio controls, if available.',outputNoSpeaker:'No separate loudspeaker is exposed. Use the system audio route or choose a listed output.',outputHint:'Select a speaker or headset. Actual routing depends on your device.',outputSelected:'Output requested successfully. Verify the sound comes from that device.',outputFailed:'The browser could not switch outputs. Try the system audio controls.',outputGone:'Selected output disconnected. Switched back to the system default.',outputUnknown:'Available output',outputSystem:'System controlled',engine:'Audio engine',pcmPreferred:'Uncompressed PCM (preferred)',opusOnly:'Opus only',pcmHint:'Both devices need PCM support; otherwise Opus stays active.',depth:'PCM bit depth',channels:'Audio channels',mono:'Mono',stereo:'Stereo (if microphone supports it)',buffer:'Target audio buffer',videoProfile:'Video quality',videoCodec:'Preferred video codec',videoHint:'Resolution, FPS and codec are targets; actual performance depends on both devices.',pcmNegotiating:'Negotiating PCM; Opus is available.',pcmUnavailable:'PCM unavailable or not selected on both devices. Using Opus.',pcmFailed:'PCM interrupted. Using Opus.',pcm:'PCM active',opus:'Opus',cameraOn:'Camera on',cameraOff:'Camera off',flipCamera:'Flip camera',hidePreview:'Hide preview',showPreview:'Show preview',remoteCameraOff:'Other camera is off',fullscreen:'Full screen',videoUnavailable:'Video is not negotiated yet. Join with the latest version on both devices.',videoDenied:'Camera unavailable or permission denied. Voice is still connected.',videoBusy:'Opening camera…',videoLimited:'Camera is below the requested resolution or frame rate.',fullscreenUnavailable:'Full screen is unavailable here. You can rotate your phone.',bufferActual:'Audio buffer',audioRate:'Audio bitrate RX',videoTx:'Video sent',videoRx:'Video received',pcmUnstable:'PCM remained intermittent. Using Opus for stability.',adaptiveHint:'PCM grows its buffer when packets arrive late.',opusBuffer:'Opus buffer preference',speakerMic:'Use speakerphone mic on next join',speakerMicSelected:'Speakerphone microphone selected. Leave and rejoin to apply.',speakerMicHint:'On some Android phones, selecting the speakerphone microphone can also change the output. Verify by listening.',discoverMics:'Detect microphones',micFound:'Microphones detected. Choose your preferred input.',micPermission:'Microphone permission is needed to detect devices.',videoPriority:'Video adaptation priority',fpsPriority:'Frame rate first',resolutionPriority:'Resolution first',bufferTarget:'Buffer target / min',pcmHealth:'PCM gaps / late',capture:'Camera capture',limitation:'Video limitation',encoder:'Encoder / encode time',availableRate:'Available send rate',qualityNone:'None reported',qualityCPU:'CPU / encoder',qualityBandwidth:'Bandwidth / congestion',qualityOther:'Other',qualityUnknown:'Not reported',cameraMax:'max FPS'},
+ es:{room:'Tu sala privada',password:'Contraseña de la sala',show:'Ver',hide:'Ocultar',remember:'Recordar en este dispositivo',rememberHint:'Solo en un dispositivo de confianza; se guarda en este navegador.',join:'Entrar a la sala',you:'Tú',peer:'Otra persona',mute:'Silenciar mic.',unmute:'Activar mic.',leave:'Salir de la sala',enableAudio:'Toca para escuchar',jitter:'Variación',loss:'Paquetes perdidos',avg:'Prom.',settings:'Ajustes de audio y conexión',mode:'Modo de conexión',auto:'Automático',direct:'Solo directa',relay:'Solo relay',preset:'Perfil Opus de respaldo',balanced:'Equilibrado',latency:'Baja latencia (experimental)',high:'Alta calidad',presetHint:'Los perfiles dependen del navegador.',device:'Micrófono',default:'Predeterminado',echo:'Cancelación de eco',noise:'Reducción de ruido',gain:'Control automático de ganancia',wake:'Mantener pantalla encendida',next:'Los cambios se aplican al volver a entrar.',private:'Audio y video cifrados · Sin grabaciones',idle:'Listo para entrar',idleMsg:'Entra cuando quieras hablar.',waiting:'En la sala',waitingMsg:'Esperando a la otra persona…',connecting:'Conectando',connectingMsg:'Estableciendo la conexión de voz…',connected:'Conectados',connectedMsg:'Ya pueden escucharse.',reconnect:'Reconectando',reconnectMsg:'Conexión interrumpida. Reintentando…',left:'Saliste de la sala.',passwordError:'Contraseña incorrecta.',full:'Dos sesiones ocupan la sala. Cierra otras pestañas o reinicia la sala.',resetJoin:'Reiniciar sala y entrar',resetConfirm:'¿Desconectar a todos y entrar en una sesión nueva?',replaced:'Otra conexión o un reinicio reemplazó esta sesión.',expired:'Tu conexión anterior expiró. Vuelve a entrar.',rate:'Demasiados intentos. Espera un minuto.',relayError:'Relay TURN no disponible. Prueba Automático o Solo directa.',micError:'Micrófono no disponible. Revisa los permisos e intenta de nuevo.',micLost:'Micrófono desconectado. Vuelve a entrar.',micOn:'Mic. activo',micOff:'Silenciado',online:'Conectado',offline:'Esperando',localRoute:'Directa · probable local',internetRoute:'Directa · internet',directRoute:'Directa P2P',relayRoute:'Relay Cloudflare',unknownRoute:'Buscando ruta…',good:'Buena',fair:'Regular',poor:'Mala',statsNote:'RTT es ida y vuelta de red, no el retraso total de voz.',localNote:'Ruta local inferida con candidatos ICE.',wakeUnsupported:'El navegador no permite mantener la pantalla encendida.',wakeFailed:'No se pudo mantener la pantalla encendida.',wakeOn:'La pantalla seguirá encendida mientras esté visible.',joinError:'No se pudo conectar. Reintentando…',micStarting:'Solicitando micrófono…',relayUnavailable:'El relay no está activo en esta instalación.',conflict:'Los modos no coinciden. Usa Automático en ambos dispositivos.',output:'Salida de audio',systemOutput:'Predeterminada del sistema',speaker:'Altavoz',pickOutput:'Elegir dispositivo',outputUnsupported:'El navegador no permite cambiar la salida de audio. Usa los controles de audio del dispositivo, si están disponibles.',outputNoSpeaker:'No hay un altavoz separado disponible. Usa la salida del sistema o elige un dispositivo de la lista.',outputHint:'Elige un altavoz o auriculares. La salida real depende de tu dispositivo.',outputSelected:'Salida solicitada correctamente. Verifica por dónde se escucha el audio.',outputFailed:'No se pudo cambiar la salida. Prueba los controles del sistema.',outputGone:'Salida desconectada. Se volvió a la salida predeterminada.',outputUnknown:'Salida disponible',outputSystem:'Control del sistema',engine:'Motor de audio',pcmPreferred:'PCM sin comprimir (preferido)',opusOnly:'Solo Opus',pcmHint:'Ambos dispositivos deben permitir PCM; si no, se utiliza Opus.',depth:'Profundidad PCM',channels:'Canales de audio',mono:'Mono',stereo:'Estéreo (si el micrófono lo permite)',buffer:'Búfer de audio objetivo',videoProfile:'Calidad de video',videoCodec:'Códec de video preferido',videoHint:'Resolución, FPS y códec son objetivos; dependen de ambos dispositivos.',pcmNegotiating:'Negociando PCM; Opus está disponible.',pcmUnavailable:'PCM no disponible en ambos dispositivos. Usando Opus.',pcmFailed:'PCM interrumpido. Usando Opus.',pcm:'PCM activo',opus:'Opus',cameraOn:'Activar cámara',cameraOff:'Apagar cámara',flipCamera:'Girar cámara',hidePreview:'Ocultar vista',showPreview:'Mostrar vista',remoteCameraOff:'La otra cámara está apagada',fullscreen:'Pantalla completa',videoUnavailable:'Video aún no negociado. Entra con la versión actual en ambos dispositivos.',videoDenied:'Cámara no disponible o permiso denegado. La voz sigue conectada.',videoBusy:'Abriendo cámara…',videoLimited:'Cámara por debajo de la resolución o FPS solicitados.',fullscreenUnavailable:'Pantalla completa no disponible. Puedes girar el teléfono.',bufferActual:'Búfer de audio',audioRate:'Bitrate de audio RX',videoTx:'Video enviado',videoRx:'Video recibido',pcmUnstable:'PCM siguió entrecortado. Usando Opus por estabilidad.',adaptiveHint:'PCM aumenta el búfer cuando los paquetes llegan tarde.',opusBuffer:'Preferencia del búfer Opus',speakerMic:'Usar micrófono de altavoz al volver',speakerMicSelected:'Micrófono de altavoz seleccionado. Sal y vuelve a entrar.',speakerMicHint:'En algunos Android, elegir el micrófono de altavoz cambia la salida. Verifica escuchando.',discoverMics:'Detectar micrófonos',micFound:'Micrófonos detectados. Elige tu entrada.',micPermission:'Se necesita permiso para detectar micrófonos.',videoPriority:'Prioridad de adaptación de video',fpsPriority:'Priorizar FPS',resolutionPriority:'Priorizar resolución',bufferTarget:'Búfer objetivo / mínimo',pcmHealth:'Huecos PCM / tardíos',capture:'Captura de cámara',limitation:'Límite de video',encoder:'Codificador / tiempo',availableRate:'Ancho de banda de envío',qualityNone:'Ninguno reportado',qualityCPU:'CPU / codificador',qualityBandwidth:'Ancho de banda / congestión',qualityOther:'Otro',qualityUnknown:'No reportado',cameraMax:'FPS máx.'}
+};
+function read(k,f){try{return JSON.parse(localStorage.getItem('vr2.'+k))??f}catch{return f}}
+function save(k,v){try{if(v===null)localStorage.removeItem('vr2.'+k);else localStorage.setItem('vr2.'+k,JSON.stringify(v))}catch{}}
+let deviceId=read('browserId',null);if(typeof deviceId!=='string'||!/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(deviceId)){deviceId=crypto.randomUUID();save('browserId',deviceId)}
+let resetOnJoin=false;
+let invite='';
+const roomParam=new URLSearchParams(location.search).get('call')||'';
+const accountRoom=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(roomParam)?roomParam:'';
+const accountToken=accountRoom?sessionStorage.getItem('ct.token')||'':'';
+const accountCall=!!accountRoom;
+if(accountCall&&!accountToken)location.replace('/accounts.html');
+try{
+ const fromLink=new URLSearchParams(location.hash.slice(1)).get('invite');
+ if(!accountCall&&fromLink&&/^[a-f0-9]{64}$/.test(fromLink)){invite=fromLink;sessionStorage.setItem('vr.invite',invite);history.replaceState(null,'',location.pathname+location.search)}
+ else invite=accountCall?'':sessionStorage.getItem('vr.invite')||'';
+}catch{}
+
+let lang=read('lang',navigator.language?.startsWith('es')?'es':'en');if(!strings[lang])lang='en';
+strings.en.inviteHint=accountCall?'Contact call · Opus audio':'Private invitation · No password needed · Opus audio';strings.es.inviteHint=accountCall?'Llamada de contacto · Audio Opus':'Invitación privada · Sin contraseña · Audio Opus';
+strings.en.inviteInvalid='This invitation has expired or is already used. Ask for a new link.';strings.es.inviteInvalid='La invitación venció o ya fue utilizada. Solicita otro enlace.';
+strings.en.accountInvalid='Call unavailable or account expired. Return to Contacts.';strings.es.accountInvalid='Llamada no disponible. Regresa a Contactos.';
+strings.en.callEnded='Call ended.';strings.es.callEnded='Llamada finalizada.';
+strings.en.deviceBusy='Already in this call on another device.';strings.es.deviceBusy='Ya estás en esta llamada en otro dispositivo.';
+const t=k=>strings[lang][k]||k;
+let state='idle',message='idleMsg',route='unknownRoute',grade='',wakeMsg='',relayAvailable=false;
+let active=false,joining=false,ws=null,pc=null,stream=null,pair=null,servers=[],config=null,pass='',muted=false,started=0,connected=false;
+let restartPending=false;
+let raw=null,audioMode='opus',opusRemote=null,videoTrack=null,remoteVideoTrack=null,receivedVideoTrack=null,remoteCameraOn=null,videoTransceiver=null,videoBusy=false,videoNote='',previewHidden=false,facing='user',mediaEpoch=0;
+let lastMedia={},rawLast=null;
+let retryTimer,dropTimer,joinTimer,pingAt=0,lastPong=0,attempt=0,restarts=0,queued=[],chain=Promise.resolve(),wakeLock=null,wakeBusy=false,statsBusy=false;
+let measures={min:Infinity,max:0,sum:0,n:0},lastIn=null;
+const configIds=['mode','preset','device','echo','noise','gain','wake','engine','depth','channels','buffer','opusBuffer','videoProfile','videoCodec','videoPriority'];
+for(const id of configIds){const v=read(id==='preset'?'preset3':id==='buffer'?'buffer31':id,null);if(v!==null&&id!=='device'){if($(id).type==='checkbox')$(id).checked=!!v;else if([...$(id).options].some(o=>o.value===v))$(id).value=v}}
+const remembered=(invite||accountCall)?'':read('password','');if(typeof remembered==='string'&&remembered){$('password').value=remembered;$('remember').checked=true}
+if(invite||accountCall){
+ $('passwordFields').hidden=true;$('password').required=false;$('resetJoin').hidden=true;
+ $('inviteHint').hidden=false;$('engine').value='opus';
+}
+$('remember').onchange=()=>{if(!$('remember').checked)save('password',null)};
+let theme=read('theme',matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');
+function applyTheme(){document.documentElement.dataset.theme=theme;$('theme').textContent=theme==='light'?'☾':'☀';document.querySelector('meta[name=theme-color]').content=theme==='light'?'#edf3ef':'#101816'}
+$('theme').onclick=()=>{theme=theme==='light'?'dark':'light';save('theme',theme);applyTheme()};
+let outputs=[],outputId='',outputStatus='',outputBusy=false,micSpeaker='',micStatus='',speakerMicStatus='';
+const canRoute=()=>typeof $('remote').setSinkId==='function';
+function renderOutput(){
+ const selected=outputs.find(x=>x.id===outputId);
+ $('outputSummary').textContent=canRoute()?(selected?.label|| (outputId?t('outputUnknown'):t('systemOutput'))):t('outputSystem');
+ $('outputDevice').disabled=!canRoute()||outputBusy;
+ $('speaker').hidden=!canRoute()||!outputs.some(o=>o.speaker);$('speaker').disabled=outputBusy;
+ $('pickOutput').hidden=!canRoute()||typeof navigator.mediaDevices?.selectAudioOutput!=='function';$('pickOutput').disabled=outputBusy;
+ $('speakerMic').hidden=!micSpeaker||canRoute()&&outputs.some(o=>o.speaker);$('speakerMicNote').hidden=!micSpeaker;$('speakerMicNote').textContent=t(speakerMicStatus||'speakerMicHint');$('micHint').textContent=micStatus?t(micStatus):(micSpeaker?t('speakerMicHint'):'');
+ $('outputNote').textContent=t(outputStatus||(!canRoute()?'outputUnsupported':outputs.some(o=>o.speaker)?'outputHint':'outputNoSpeaker'));
+}
+function renderMedia(){
+ const pcmActive=audioMode==='pcm';
+ $('engineBadge').textContent=pcmActive?t('pcm'):'Opus';
+ $('engineNote').textContent=['pcmUnavailable','pcmFailed','pcmNegotiating','pcmUnstable'].includes(audioMode)?t(audioMode):'';
+ $('audioFormat').textContent=pcmActive&&raw?.peerFormat?'48 kHz · '+raw.peerFormat.depth+'-bit · '+(raw.peerFormat.channels===2?t('stereo').split(' (')[0]:t('mono')):'';
+ $('camera').textContent=t(videoTrack?'cameraOff':'cameraOn');$('camera').setAttribute('aria-pressed',String(!!videoTrack));
+ $('camera').disabled=videoBusy||(!connected&&!videoTrack);$('flip').hidden=!videoTrack;$('flip').disabled=videoBusy;
+ $('preview').hidden=!videoTrack;$('preview').textContent=t(previewHidden?'showPreview':'hidePreview');
+ $('localVideo').hidden=!videoTrack||previewHidden;
+ $('videoStage').hidden=!videoTrack&&!remoteVideoTrack;
+ $('videoPlaceholder').hidden=!!remoteVideoTrack&&!remoteVideoTrack.muted&&remoteVideoTrack.readyState==='live';
+ $('videoStats').hidden=!videoTrack&&!remoteVideoTrack;
+ $('videoNote').textContent=videoNote?t(videoNote):'';
+}
+function switchAudio(mode,media){
+ audioMode=mode;
+ const next=mode==='pcm'?media:opusRemote;
+ if(next&&$('remote').srcObject!==next){$('remote').srcObject=next;playRemote()}
+ renderMedia()
+}
+function render(){
+ document.documentElement.lang=lang;
+ for(const e of document.querySelectorAll('[data-t]'))e.textContent=t(e.dataset.t);
+ $('language').textContent=lang==='en'?'ES':'EN';
+ $('state').textContent=t(state);$('dot').dataset.state=state;
+ $('status').textContent=t(message);$('resetJoin').hidden=!!invite||accountCall||active||joining||message!=='full';$('localStatus').textContent=t(muted?'micOff':'micOn');
+ $('remoteStatus').textContent=t(connected?'online':'offline');
+ $('mute').textContent=t(muted?'unmute':'mute');$('show').textContent=t($('password').type==='password'?'show':'hide');
+ $('route').textContent=t(route);$('quality').textContent=grade?t(grade):'—';$('quality').className='qbadge '+grade;
+ $('routeNote').textContent=t('statsNote')+(route==='localRoute'?' '+t('localNote'):'')+(active&&!relayAvailable&&config?.mode==='auto'?' '+t('relayUnavailable'):'');
+ $('wakeNote').textContent=wakeMsg?t(wakeMsg):'';renderOutput();renderMedia();
+}
+function setState(s,m){state=s;message=m;render()}
+$('language').onclick=()=>{lang=lang==='en'?'es':'en';save('lang',lang);render()};
+$('show').onclick=()=>{$('password').type=$('password').type==='password'?'text':'password';render()};
+applyTheme();render();
+async function enumerate(){
+ try{
+ const list=await navigator.mediaDevices.enumerateDevices(), selected=$('device').value||read('device','');
+ micSpeaker=speakerMicId(list);
+ const first=document.createElement('option');first.value='';first.dataset.t='default';first.textContent=t('default');$('device').replaceChildren(first);
+ let i=0;for(const d of list.filter(d=>d.kind==='audioinput'&&d.deviceId&&d.deviceId!=='default')){const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||('Mic '+(++i));$('device').append(o)}
+ if([...$('device').options].some(o=>o.value===selected))$('device').value=selected;renderOutput();
+ }catch{}
+}
+async function refreshOutputs(){
+ if(!canRoute()){renderOutput();return}
+ try {
+ const list=await navigator.mediaDevices.enumerateDevices();outputs=outputOptions(list);
+ const select=$('outputDevice');const first=document.createElement('option');first.value='';first.dataset.t='systemOutput';first.textContent=t('systemOutput');select.replaceChildren(first);
+ outputs.forEach((o,i)=>{const opt=document.createElement('option');opt.value=o.id;opt.textContent=o.label||(t('outputUnknown')+' '+(i+1));select.append(opt)});
+ if(outputId&&!outputs.some(o=>o.id===outputId)){
+  const result=await setOutput($('remote'),'');if(result.ok){outputId=result.id;outputStatus='outputGone'}else outputStatus='outputFailed';
+ }
+ select.value=outputId;renderOutput()
+ }catch{renderOutput()}
+}
+async function chooseOutput(id){
+ if(outputBusy)return;outputBusy=true;renderOutput();
+ try{
+ const result=await setOutput($('remote'),id);
+ if(result.ok){outputId=result.id;outputStatus='outputSelected';await refreshOutputs()}else outputStatus=result.reason==='unsupported'?'outputUnsupported':'outputFailed';
+ }finally{outputBusy=false;$('outputDevice').value=outputId;renderOutput()}
+}
+$('outputToggle').onclick=()=>{const panel=$('outputPanel');panel.hidden=!panel.hidden;$('outputToggle').setAttribute('aria-expanded',String(!panel.hidden));if(!panel.hidden)refreshOutputs()};
+$('outputDevice').onchange=()=>chooseOutput($('outputDevice').value);
+$('speaker').onclick=()=>{const speaker=outputs.find(x=>x.speaker);if(speaker)chooseOutput(speaker.id)};
+$('pickOutput').onclick=async()=>{
+ if(outputBusy||!canRoute()||typeof navigator.mediaDevices?.selectAudioOutput!=='function')return;
+ outputBusy=true;renderOutput();
+ try{const device=await navigator.mediaDevices.selectAudioOutput();const result=await setOutput($('remote'),device.deviceId);if(result.ok){outputId=result.id;outputStatus='outputSelected';await refreshOutputs()}else outputStatus='outputFailed'}catch{outputStatus='outputFailed'}finally{outputBusy=false;renderOutput()}
+};
+$('speakerMic').onclick=()=>{if(micSpeaker){$('device').value=micSpeaker;save('device',micSpeaker);speakerMicStatus='speakerMicSelected';renderOutput()}};
+$('discoverMics').onclick=async()=>{let temp;try{temp=await navigator.mediaDevices.getUserMedia({audio:true,video:false});await enumerate();micStatus='micFound'}catch{micStatus='micPermission'}finally{temp?.getTracks().forEach(x=>x.stop());renderOutput()}};
+enumerate();refreshOutputs();navigator.mediaDevices?.addEventListener?.('devicechange',()=>{enumerate();refreshOutputs()});
+for(const id of configIds)$(id).addEventListener('change',()=>save(id==='preset'?'preset3':id==='buffer'?'buffer31':id,$(id).type==='checkbox'?$(id).checked:$(id).value));
+async function updateWake(){
+ if(wakeBusy)return;
+ if(!active||!$('wake').checked||document.visibilityState!=='visible'){
+  const old=wakeLock;wakeLock=null;wakeMsg='';if(old)try{await old.release()}catch{}render();return;
+ }
+ if(wakeLock&&!wakeLock.released)return;
+ if(!navigator.wakeLock){wakeMsg='wakeUnsupported';render();return}
+ wakeBusy=true;try{const lock=await navigator.wakeLock.request('screen');if(!active||!$('wake').checked||document.visibilityState!=='visible'){await lock.release();return}wakeLock=lock;wakeMsg='wakeOn';lock.addEventListener('release',()=>{if(wakeLock===lock){wakeLock=null;wakeMsg='';render()}})}catch{wakeMsg='wakeFailed'}finally{wakeBusy=false;render()}
+}
+$('wake').addEventListener('change',updateWake);
+document.addEventListener('visibilitychange',()=>{updateWake();if(document.visibilityState==='visible'&&active){if(ws?.readyState===1){lastPong=Date.now();send({type:'ping'});if(pc?.connectionState==='disconnected')requestRestart()}else if(!ws||ws.readyState===3)scheduleRetry(0)}});
+window.addEventListener('pagehide',()=>{if(active||joining)leave()});
+window.addEventListener('online',()=>{if(active&&(!ws||ws.readyState===3))scheduleRetry(0)});
+function send(m){if(ws?.readyState===1)ws.send(JSON.stringify(m))}
+function videoSender(){return videoTransceiver?.sender}
+function sendCamera(on){if(pair)send({type:'media',pair,camera:!!on})}
+function stopCamera(){
+ mediaEpoch++;videoBusy=false;
+ const track=videoTrack;videoTrack=null;track?.stop();
+ $('localVideo').srcObject=null;
+ try{videoSender()?.replaceTrack(null).catch(()=>{})}catch{}
+ sendCamera(false)
+ renderMedia()
+}
+async function configureVideoSender(){
+ const sender=videoSender();if(!sender||!videoTrack||!config)return;
+ const profile=VIDEO_PROFILES[config.videoProfile]||VIDEO_PROFILES['1080p60'];
+ await capSender(sender,profile.bitrate,profile.fps,config.videoPriority);
+}
+async function openCamera(flip=false){
+ if(videoBusy||!active)return;
+ if(videoTrack&&!flip){stopCamera();videoNote='';renderMedia();return}
+ if(!videoTransceiver||!connected){videoNote='videoUnavailable';renderMedia();return}
+ const epoch=++mediaEpoch;videoBusy=true;videoNote='videoBusy';renderMedia();
+ if(flip){
+  facing=facing==='user'?'environment':'user';
+  const old=videoTrack;videoTrack=null;old?.stop();sendCamera(false);$('localVideo').srcObject=null;
+  try{await videoSender()?.replaceTrack(null)}catch{}
+ }
+ const profile=VIDEO_PROFILES[config.videoProfile]||VIDEO_PROFILES['1080p60'];
+ let capture,track;
+ try{
+  capture=await navigator.mediaDevices.getUserMedia({audio:false,video:cameraConstraints(profile,facing)});
+  track=capture.getVideoTracks()[0];if(!track)throw Error('camera');
+  if(epoch!==mediaEpoch||!active||!videoTransceiver||!connected){track.stop();return}
+  try{track.contentHint='motion'}catch{}
+  await videoSender().replaceTrack(track);
+  if(epoch!==mediaEpoch||!active){track.stop();return}
+  videoTrack=track;previewHidden=false;sendCamera(true);
+  $('localVideo').srcObject=new MediaStream([track]);$('localVideo').play().catch(()=>{});
+  track.addEventListener('ended',()=>{if(videoTrack===track){stopCamera();videoNote='videoDenied';renderMedia()}});
+  const {settings}=await tuneCamera(track,profile,facing);
+  videoNote=((settings.width&&settings.height&&Math.min(settings.width,settings.height)<Math.min(profile.width,profile.height))||(settings.frameRate&&settings.frameRate<profile.fps*.9))?'videoLimited':'';
+  await configureVideoSender();
+ }catch{capture?.getTracks().forEach(x=>x.stop());videoNote='videoDenied'}
+ finally{if(epoch===mediaEpoch){videoBusy=false;renderMedia()}}
+}
+$('camera').onclick=()=>openCamera();$('flip').onclick=()=>openCamera(true);
+$('preview').onclick=()=>{previewHidden=!previewHidden;renderMedia()};
+$('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if($('videoStage').requestFullscreen)await $('videoStage').requestFullscreen();else if($('remoteVideo').webkitEnterFullscreen&&remoteVideoTrack)$('remoteVideo').webkitEnterFullscreen();else throw Error()}catch{videoNote='fullscreenUnavailable';renderMedia()}};
+function resetStats(){measures={min:Infinity,max:0,sum:0,n:0};lastIn=null;lastMedia={};rawLast=null;for(const id of ['rtt','jitter','loss','min','avg','max','audioBuffer','audioRateActual','videoTx','videoRx','bufferTargetActual','pcmHealthActual','cameraActual','qualityReason','encoderActual','availableRateActual'])$(id).textContent='—';route='unknownRoute';grade='';$('remoteLevel').style.width='0%';$('localLevel').style.width='0%';$('orb').classList.remove('speaking')}
+function closePeer(){raw?.resetPair();audioMode='opus';opusRemote=null;remoteVideoTrack=null;receivedVideoTrack=null;remoteCameraOn=null;videoTransceiver=null;$('remoteVideo').srcObject=null;renderMedia();restartPending=false;clearTimeout(dropTimer);const p=pc;pc=null;pair=null;queued=[];connected=false;if(p){p.onconnectionstatechange=null;p.oniceconnectionstatechange=null;p.close()}$('remote').srcObject=null;$('enableAudio').hidden=true;resetStats()}
+function leave(msg='left'){
+ if(msg==='left'&&invite){try{sessionStorage.removeItem('vr.invite')}catch{}invite='';$('passwordFields').hidden=false;$('password').required=true;$('inviteHint').hidden=true;}
+ active=false;joining=false;resetOnJoin=false;clearTimeout(retryTimer);clearTimeout(joinTimer);clearTimeout(dropTimer);const socket=ws;if(socket?.readyState===1)try{socket.send(JSON.stringify({type:'leave'}))}catch{}ws=null;socket?.close();
+ stopCamera();raw?.close();raw=null;closePeer();videoNote='';renderMedia();stream?.getTracks().forEach(track=>track.stop());stream=null;pass='';started=0;attempt=0;restarts=0;muted=false;
+ $('duration').textContent='00:00';$('setup').hidden=false;$('call').hidden=true;$('join').disabled=false;$('config').disabled=false;
+ updateWake();setState('idle',msg);
+}
+async function playRemote(){try{await $('remote').play();$('enableAudio').hidden=true}catch{$('enableAudio').hidden=false}}
+$('enableAudio').onclick=playRemote;
+function requestRestart(){
+ if(!active||!pair||restartPending)return;
+ if(ws?.readyState!==1){ws?.close();return}
+ if(restarts>=2){ws.close();return}
+ restartPending=true;restarts++;setState('reconnect','reconnectMsg');send({type:'restart',pair});
+ clearTimeout(dropTimer);dropTimer=setTimeout(()=>{if(active&&!connected)ws?.close()},12000);
+}
+async function makePeer(m){
+ closePeer();pair=m.pair;
+ const ice=m.direct?servers.map(s=>({...s,urls:[s.urls].flat().filter(u=>typeof u==='string'&&u.startsWith('stun:'))})).filter(s=>s.urls.length):servers;
+ const p=pc=new RTCPeerConnection({iceServers:ice,iceTransportPolicy:config.mode==='relay'?'relay':'all'});
+ const currentPair=pair;const isCurrent=()=>active&&pc===p&&pair===currentPair;
+ stream.getAudioTracks().forEach(track=>p.addTrack(track,stream));
+ for(const tr of p.getTransceivers())preferCodec(tr,'audio','opus');
+ // Add the video m-line from the offerer. Answerer enables sending after the offer.
+ if(m.offer){
+  videoTransceiver=p.addTransceiver('video',{direction:'sendrecv'});
+  preferCodec(videoTransceiver,'video',config.videoCodec);
+  if(videoTrack)try{await videoTransceiver.sender.replaceTrack(videoTrack)}catch{}
+ }
+ try{raw?.bind(p,m.offer)}catch{switchAudio('pcmUnavailable',null)}
+ if(!isCurrent())return;
+ p.onicecandidate=e=>{if(isCurrent()&&e.candidate)send({type:'ice',pair:currentPair,candidate:e.candidate.toJSON()})};
+ p.ontrack=e=>{
+  if(!isCurrent())return;
+  if(e.track.kind==='audio'){
+   opusRemote=new MediaStream([e.track]);if(raw?.mode!=='pcm'){$('remote').srcObject=opusRemote;playRemote()}
+   try{if('jitterBufferTarget'in e.receiver)e.receiver.jitterBufferTarget=config.opusBuffer==='auto'?null:Number(config.opusBuffer)}catch{}
+  }else if(e.track.kind==='video'){
+   const track=e.track;receivedVideoTrack=track;
+   const show=()=>{if(!isCurrent()||remoteCameraOn===false)return;remoteVideoTrack=track;$('remoteVideo').srcObject=new MediaStream([track]);$('remoteVideo').play().catch(()=>{});renderMedia()};
+   const hide=()=>{if(!isCurrent()||remoteVideoTrack!==track)return;remoteVideoTrack=null;$('remoteVideo').srcObject=null;renderMedia()};
+   track.addEventListener('unmute',show);track.addEventListener('mute',hide);track.addEventListener('ended',hide);
+   if(!track.muted)show()
+  }
+ };
+ const check=()=>{
+  if(!isCurrent())return;
+  const s=p.connectionState,ice=p.iceConnectionState;
+  if(s==='failed'||ice==='failed'){connected=false;requestRestart();return}
+  if(s==='connected'||(!s&&['connected','completed'].includes(ice))){clearTimeout(dropTimer);connected=true;restarts=0;started ||= Date.now();setState('connected','connectedMsg');sendCamera(!!videoTrack);configureVideoSender();for(const sender of p.getSenders())if(sender.track?.kind==='audio')capSender(sender,config.opusRate);return}
+  if(s==='disconnected'||ice==='disconnected'){connected=false;setState('reconnect','reconnectMsg');clearTimeout(dropTimer);dropTimer=setTimeout(()=>{if(isCurrent()&&!connected)requestRestart()},4000)}
+ };
+ p.onconnectionstatechange=check;p.oniceconnectionstatechange=check;
+ setState('connecting','connectingMsg');dropTimer=setTimeout(()=>{if(isCurrent()&&!connected)requestRestart()},18000);
+ if(m.offer){await setLocalPreferred(p,await p.createOffer());if(isCurrent())send({type:'offer',pair:currentPair,sdp:p.localDescription})}
+}
+async function setLocalPreferred(p,desc){try{await p.setLocalDescription(opusSDP(desc,opusOptions()))}catch{await p.setLocalDescription(desc)}}
+function opusOptions(){return {bitrate:config.opusRate,stereo:config.channels===2,lowLatency:config.preset==='latency'}}
+async function handle(m){
+ if(m.type==='error'){if(['invite','inviteEnded'].includes(m.code)){try{sessionStorage.removeItem('vr.invite')}catch{}invite='';$('passwordFields').hidden=false;$('password').required=true;$('inviteHint').hidden=true;}leave(({password:'passwordError',full:'full',rate:'rate',relay:'relayError',conflict:'conflict',replaced:'replaced',expired:'expired',invite:'inviteInvalid',inviteEnded:'inviteInvalid',account:'accountInvalid',ended:'callEnded',deviceBusy:'deviceBusy'})[m.code]||'joinError');return}
+ if(m.type==='pong'){lastPong=Date.now();return}
+ if(m.type==='joined'){
+ clearTimeout(joinTimer);attempt=0;lastPong=Date.now();servers=[m.iceServers].flat();relayAvailable=!!m.relay;
+ if(config.mode==='direct')servers=servers.map(s=>({...s,urls:[s.urls].flat().filter(u=>typeof u==='string'&&u.startsWith('stun:'))})).filter(s=>s.urls.length);
+ if(!invite&&!accountCall){if($('remember').checked)save('password',pass);else save('password',null);}
+ setState('waiting','waitingMsg');return
+ }
+ if(m.type==='ready'){await makePeer(m);return}
+ if(m.type==='left'&&pair===m.pair){stopCamera();closePeer();started=0;$('duration').textContent='00:00';setState('waiting','waitingMsg');return}
+ const p=pc;if(!p||pair!==m.pair)return;
+ if(m.type==='media'&&typeof m.camera==='boolean'){
+  remoteCameraOn=m.camera;
+  if(!m.camera){remoteVideoTrack=null;$('remoteVideo').srcObject=null}
+  else if(receivedVideoTrack&&!receivedVideoTrack.muted){remoteVideoTrack=receivedVideoTrack;$('remoteVideo').srcObject=new MediaStream([receivedVideoTrack]);$('remoteVideo').play().catch(()=>{})}
+  renderMedia();return
+ }
+ if(m.type==='offer'){
+  await p.setRemoteDescription(m.sdp);if(p!==pc)return;
+  videoTransceiver=p.getTransceivers().find(tr=>tr.receiver.track.kind==='video'&&tr.mid!==null)||null;
+  if(videoTransceiver){videoTransceiver.direction='sendrecv';preferCodec(videoTransceiver,'video',config.videoCodec);if(videoTrack)try{await videoTransceiver.sender.replaceTrack(videoTrack)}catch{}}
+  for(const c of queued)await p.addIceCandidate(c);queued=[];await setLocalPreferred(p,await p.createAnswer());if(p===pc)send({type:'answer',pair,sdp:p.localDescription})
+ }
+ if(m.type==='answer'){await p.setRemoteDescription(m.sdp);if(p!==pc)return;if(videoTransceiver&&(!videoTransceiver.currentDirection||videoTransceiver.currentDirection==='inactive'||videoTransceiver.currentDirection==='recvonly')){stopCamera();videoTransceiver=null}for(const c of queued)await p.addIceCandidate(c);queued=[]}
+ if(m.type==='ice'){if(p.remoteDescription)await p.addIceCandidate(m.candidate);else queued.push(m.candidate)}
+}
+function scheduleRetry(ms){clearTimeout(retryTimer);retryTimer=setTimeout(connect,ms)}
+function connect(){
+ if(!active)return;
+ clearTimeout(joinTimer);clearTimeout(retryTimer);
+ if(ws&&[0,1].includes(ws.readyState))return;
+ const socket=ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/socket${accountCall?'/'+accountRoom:''}`);
+ chain=Promise.resolve();lastPong=0;pingAt=0;joinTimer=setTimeout(()=>{if(socket===ws)socket.close()},14000);
+ socket.onopen=()=>{if(socket===ws&&active){const reset=resetOnJoin;resetOnJoin=false;send({type:'join',...(accountCall?{accountToken}:invite?{invite}:{password:pass,reset}),mode:config.mode,deviceId})}};
+ socket.onmessage=e=>{chain=chain.then(()=>socket===ws&&active?handle(JSON.parse(e.data)):null).catch(()=>{if(socket===ws&&active){setState('reconnect','joinError');socket.close()}})};
+ socket.onclose=e=>{if(socket!==ws||!active)return;if(e.code===4001||e.code===4002){leave(e.code===4001?'replaced':'expired');return}clearTimeout(joinTimer);ws=null;closePeer();setState('reconnect','reconnectMsg');scheduleRetry(Math.min(15000,1000*2**Math.min(attempt++,4)))};
+ socket.onerror=()=>{};
+}
+$('setup').onsubmit=async e=>{
+ e.preventDefault();if(active||joining||(!invite&&!accountCall&&!$('password').value))return;
+ resetOnJoin=e.submitter===$('resetJoin');if(resetOnJoin&&!window.confirm(t('resetConfirm'))){resetOnJoin=false;return}
+ joining=true;$('join').disabled=true;pass=$('password').value;
+ config={mode:$('mode').value,preset:$('preset').value,device:$('device').value,echo:$('echo').checked,noise:$('noise').checked,gain:$('gain').checked,engine:(invite||accountCall)?'opus':$('engine').value,depth:Number($('depth').value),channels:Number($('channels').value),buffer:Number($('buffer').value),opusBuffer:$('opusBuffer').value,videoProfile:$('videoProfile').value,videoCodec:$('videoCodec').value,videoPriority:$('videoPriority').value};
+ config.opusRate=({balanced:40000,latency:48000,quality:128000,ultra:256000,max:510000})[config.preset]||256000;
+ raw=new RawAudio({onMode:switchAudio});raw.begin(config);
+ setState('connecting','micStarting');
+ const audio={echoCancellation:config.echo,noiseSuppression:config.noise,autoGainControl:config.gain,channelCount:{ideal:config.channels},sampleRate:{ideal:48000}};
+ if(config.device)audio.deviceId={exact:config.device};if(config.preset==='latency')audio.latency={ideal:.01};
+ try{
+ const acquired=await navigator.mediaDevices.getUserMedia({audio,video:false});
+ if(!joining){acquired.getTracks().forEach(x=>x.stop());return}
+ stream=acquired;const engine=raw;await engine.prepare(stream);if(!joining||raw!==engine)return;
+ }catch{leave('micError');return}
+ joining=false;active=true;muted=false;started=0;restarts=0;pingAt=0;
+ for(const track of stream.getAudioTracks())track.addEventListener('ended',()=>{if(active)leave('micLost')});
+ $('password').type='password';$('setup').hidden=true;$('call').hidden=false;$('config').disabled=true;
+ setState('connecting','connectingMsg');enumerate();refreshOutputs();updateWake();connect()
+};
+$('leave').onclick=()=>leave();
+$('mute').onclick=()=>{muted=!muted;stream?.getAudioTracks().forEach(x=>x.enabled=!muted);raw?.mute(muted);render()};
+function ms(v){return Number.isFinite(v)?Math.round(v*1000)+' ms':'—'}
+function mediaRate(key,stat,bytes,report){
+ if(!stat)return '—';
+ const previous=lastMedia[key];const current={id:stat.id,bytes,timestamp:stat.timestamp};const rate=previous?.id===current.id?bitrateDelta(previous,current):null;lastMedia[key]=current;
+ const codec=report.get(stat.codecId)?.mimeType?.split('/')[1];
+ return [rate===null?'—':rate>=1000?(rate/1000).toFixed(1)+' Mbps':rate+' Kbps',codec].filter(Boolean).join(' · ')
+}
+function describeVideo(key,stat,bytes,report){
+ if(!stat)return '—';
+ const previous=lastMedia[key+'Frames'];const frames=stat.framesDecoded??stat.framesSent??stat.framesEncoded;
+ const delta=stat.timestamp-previous?.timestamp;
+ const estimated=previous?.id===stat.id&&delta>0&&Number.isFinite(frames-previous.frames)?Math.round((frames-previous.frames)*1000/delta):null;
+ lastMedia[key+'Frames']={id:stat.id,timestamp:stat.timestamp,frames};
+ const fps=stat.framesPerSecond??estimated;
+ return [stat.frameWidth&&stat.frameHeight?stat.frameWidth+'×'+stat.frameHeight:null,Number.isFinite(fps)?Math.round(fps)+' FPS':null,mediaRate(key,stat,bytes,report)].filter(Boolean).join(' · ');
+}
+function statsRoute(local,remote){
+ if(!local||!remote)return 'unknownRoute';
+ if(local.candidateType==='relay'||remote.candidateType==='relay')return 'relayRoute';
+ if(local.candidateType==='host'&&remote.candidateType==='host'){
+  return 'localRoute'; // host-host may also be IPv6 across internet: explicitly heuristic
+ }
+ if(['srflx','prflx'].includes(local.candidateType)||['srflx','prflx'].includes(remote.candidateType))return 'internetRoute';
+ return 'directRoute';
+}
+setInterval(async()=>{
+ if(!active)return;
+ const now=Date.now();
+ if(ws?.readyState===1&&now-pingAt>15000){
+  if(lastPong&&now-lastPong>45000&&document.visibilityState==='visible'){ws.close();return}
+  pingAt=now;send({type:'ping'})
+ }
+ if(started){const sec=Math.floor((now-started)/1000);$('duration').textContent=(sec>=3600?String(Math.floor(sec/3600)).padStart(2,'0')+':':'')+String(Math.floor(sec/60)%60).padStart(2,'0')+':'+String(sec%60).padStart(2,'0')}
+ raw?.tick(connected);
+ const p=pc;if(!p||!connected||statsBusy)return;
+ statsBusy=true;
+ try{
+ const r=await p.getStats();if(p!==pc)return;let selected,inbound,source,videoIn,videoOut,videoSource;
+ for(const s of r.values()){
+ if(s.type==='transport'&&s.selectedCandidatePairId)selected=r.get(s.selectedCandidatePairId);
+ if(s.type==='inbound-rtp'&&(s.kind==='audio'||s.mediaType==='audio'))inbound=s;
+ if(s.type==='media-source'&&s.kind==='audio')source=s;
+ if(s.type==='media-source'&&s.kind==='video')videoSource=s;
+ if(s.type==='inbound-rtp'&&(s.kind==='video'||s.mediaType==='video'))videoIn=s;
+ if(s.type==='outbound-rtp'&&(s.kind==='video'||s.mediaType==='video'))videoOut=s;
+ }
+ selected ||= [...r.values()].find(s=>s.type==='candidate-pair'&&s.nominated&&s.state==='succeeded');
+ const rtt=selected?.currentRoundTripTime,jitter=inbound?.jitter;
+ route=statsRoute(r.get(selected?.localCandidateId),r.get(selected?.remoteCandidateId));
+ $('rtt').textContent=ms(rtt);$('jitter').textContent=audioMode==='pcm'?'—':ms(jitter);
+ $('loss').textContent=audioMode==='pcm'?(raw?.stats?.underruns??'—'):(Number.isFinite(inbound?.packetsLost)?Math.max(0,inbound.packetsLost):'—');
+ $('loss').previousElementSibling.textContent=audioMode==='pcm'?(lang==='es'?'Huecos PCM':'PCM gaps'):t('loss');
+ if(audioMode==='pcm'){
+  $('audioBuffer').textContent=raw?.stats?raw.stats.queueMs+' ms'+(lang==='es'?' (cola)':' (queue)'):'—';
+  $('bufferTargetActual').textContent=raw?.stats?raw.stats.targetMs+' ms':'—';$('pcmHealthActual').textContent=raw?.stats?raw.stats.starved+' / '+raw.stats.late:'—';
+  const sample={bytes:raw?.receivedBytes,timestamp:now};const rate=bitrateDelta(rawLast,sample);rawLast=sample;$('audioRateActual').textContent=rate===null?'—':rate+' Kbps · PCM';
+ }else{
+  const count=inbound?.jitterBufferEmittedCount,delay=inbound?.jitterBufferDelay;
+  let buffer=count>0?delay/count:NaN;
+  if(lastMedia.buffer&&lastMedia.buffer.id===inbound?.id){const d=count-lastMedia.buffer.count;if(d>0)buffer=(delay-lastMedia.buffer.delay)/d}
+  const target=inbound?.jitterBufferTargetDelay,minimum=inbound?.jitterBufferMinimumDelay;
+  let targetAvg=count>0?target/count:NaN,minAvg=count>0?minimum/count:NaN;
+  if(lastMedia.buffer&&lastMedia.buffer.id===inbound?.id&&count>lastMedia.buffer.count){
+   const n=count-lastMedia.buffer.count;
+   targetAvg=(target-lastMedia.buffer.target)/n;minAvg=(minimum-lastMedia.buffer.minimum)/n;
+  }
+  lastMedia.buffer={id:inbound?.id,count,delay,target,minimum};$('audioBuffer').textContent=ms(buffer);
+  $('bufferTargetActual').textContent=ms(targetAvg)+' / '+ms(minAvg);$('pcmHealthActual').textContent=raw?.stats?raw.stats.starved+' / '+raw.stats.late:'—';
+  $('audioRateActual').textContent=mediaRate('audio',inbound,inbound?.bytesReceived,r);
+ }
+ $('videoTx').textContent=describeVideo('tx',videoOut,videoOut?.bytesSent,r);
+ $('videoRx').textContent=describeVideo('rx',videoIn,videoIn?.bytesReceived,r);
+ let capture,caps;try{capture=videoTrack?.getSettings?.();caps=videoTrack?.getCapabilities?.()}catch{}
+ $('cameraActual').textContent=capture?[capture.width&&capture.height?capture.width+'×'+capture.height:null,Number.isFinite(videoSource?.framesPerSecond)?Math.round(videoSource.framesPerSecond)+' FPS':Number.isFinite(capture.frameRate)?Math.round(capture.frameRate)+' FPS (cfg)':null,Number.isFinite(caps?.frameRate?.max)?Math.round(caps.frameRate.max)+' '+t('cameraMax'):null].filter(Boolean).join(' · ')||'—':'—';
+ $('qualityReason').textContent=videoOut?t(({none:'qualityNone',cpu:'qualityCPU',bandwidth:'qualityBandwidth',other:'qualityOther'})[videoOut.qualityLimitationReason]||'qualityUnknown'):'—';
+ const encTime=videoOut?.totalEncodeTime,encFrames=videoOut?.framesEncoded,priorEnc=lastMedia.enc;
+ let perFrame=encFrames>0?encTime/encFrames:NaN;
+ if(priorEnc&&priorEnc.id===videoOut?.id&&encFrames>priorEnc.frames)perFrame=(encTime-priorEnc.time)/(encFrames-priorEnc.frames);
+ lastMedia.enc={id:videoOut?.id,time:encTime,frames:encFrames};
+ $('encoderActual').textContent=videoOut?[videoOut.encoderImplementation,Number.isFinite(perFrame)?ms(perFrame)+'/frame':null].filter(Boolean).join(' · ')||'—':'—';
+ $('availableRateActual').textContent=Number.isFinite(selected?.availableOutgoingBitrate)?(selected.availableOutgoingBitrate/1000000).toFixed(1)+' Mbps':'—';
+ if(Number.isFinite(rtt)){measures.n++;measures.sum+=rtt;measures.min=Math.min(measures.min,rtt);measures.max=Math.max(measures.max,rtt);$('min').textContent=ms(measures.min);$('max').textContent=ms(measures.max);$('avg').textContent=ms(measures.sum/measures.n)}
+ let lossRate=0;if(inbound&&lastIn?.id===inbound.id){const lost=Math.max(0,inbound.packetsLost-lastIn.lost),received=Math.max(0,inbound.packetsReceived-lastIn.received);lossRate=lost/(lost+received||1)}
+ if(inbound)lastIn={id:inbound.id,lost:inbound.packetsLost,received:inbound.packetsReceived};
+ const qJitter=audioMode==='pcm'?0:(jitter??0),qLoss=audioMode==='pcm'?0:lossRate;grade=!Number.isFinite(rtt)?'':rtt>.3||qJitter>.065||qLoss>.05?'poor':rtt>.15||qJitter>.03||qLoss>.015?'fair':'good';
+ const l=muted?0:source?.audioLevel||0, rr=audioMode==='pcm'?(raw?.stats?.level||0):inbound?.audioLevel||0;
+ $('localLevel').style.width=Math.min(100,Math.sqrt(l)*180)+'%';$('remoteLevel').style.width=Math.min(100,Math.sqrt(rr)*180)+'%';$('orb').classList.toggle('speaking',Math.max(l,rr)>.025);render();if(audioMode==='pcm')$('loss').previousElementSibling.textContent=lang==='es'?'Huecos PCM':'PCM gaps'
+ }catch{}finally{statsBusy=false}
+},1000);
+if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
