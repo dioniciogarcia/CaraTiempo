@@ -1,0 +1,70 @@
+name: Build Wear OS APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'wear/**'
+      - '.github/workflows/wear.yml'
+permissions:
+  contents: read
+concurrency:
+  group: caratiempo-wear-release
+  cancel-in-progress: false
+jobs:
+  wear:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build and test audio-only watch app
+        working-directory: wear
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease :app:lintDebug
+      - name: Sign Wear APK with existing permanent key
+        id: signed
+        env:
+          CT_SIGNING_BUNDLE: ${{ secrets.CARATIEMPO_SIGNING_BUNDLE }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' wear/app/build.gradle.kts)
+          code=$(sed -n 's/^[[:space:]]*versionCode = \([0-9]*\).*/\1/p' wear/app/build.gradle.kts)
+          apk="CaraTiempo-Wear-v$version.apk"
+          python3 scripts/sign_release.py wear/app/build/outputs/apk/release/app-release-unsigned.apk "$apk" "$version" "$code"
+          tmp=$(mktemp -d)
+          gh release download --pattern CaraTiempo-signing.json --dir "$tmp"
+          [[ $(jq -er .signerSha256 "$tmp/CaraTiempo-signing.json") == $(jq -er .signerSha256 CaraTiempo-signing.json) ]] || { echo "Signing key mismatch"; exit 1; }
+          mv CaraTiempo-signing.json CaraTiempo-Wear-signing.json
+          echo "tag=wear-v$version" >> "$GITHUB_OUTPUT"
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"
+      - name: Publish Wear preview (does not change latest phone release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.signed.outputs.tag }}
+          APK: ${{ steps.signed.outputs.apk }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release exists; not overwriting."
+          else
+            gh release create "$TAG" "$APK" CaraTiempo-Wear-signing.json --target "$GITHUB_SHA" --title "CaraTiempo Wear $TAG" --notes "Standalone voice-call preview for Wear OS. Physical watch and headset testing pending." --prerelease --latest=false
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CaraTiempo-Wear-signed
+          path: |
+            ${{ steps.signed.outputs.apk }}
+            CaraTiempo-Wear-signing.json
