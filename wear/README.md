@@ -1,4 +1,4 @@
-# CaraTiempo Wear — 0.1.0 preview
+# CaraTiempo Wear — 0.1.1 preview
 
 A standalone, outgoing-first native Wear OS app with its own package ID (`com.caratiempo.wear`) and independent Gradle project. Uses the same deployed account and signaling API as the phone. No phone UI, backend or Cloudflare changes.
 
@@ -12,6 +12,9 @@ A standalone, outgoing-first native Wear OS app with its own package ID (`com.ca
 
 ## Build/install
 
-GitHub Actions **Build Wear OS APK** signs the APK with the existing protected CaraTiempo signing bundle, verifies it against the phone release and publishes a separate prerelease tag (`wear-v0.1.0`). This does not alter the phone's latest-release updater. Use wireless ADB debugging to install the APK on the watch, or another trusted Wear OS sideloading method. Do not install it on the phone.
+GitHub Actions **Build Wear OS APK** signs the APK with the existing protected CaraTiempo signing bundle, verifies it against the phone release and publishes a separate prerelease tag (`wear-v0.1.1`). This does not alter the phone's latest-release updater. Use wireless ADB debugging to install the APK on the watch, or another trusted Wear OS sideloading method. Do not install it on the phone.
 
 Local build: run Gradle 8.9 / JDK 17 from `wear/` with Android SDK 35. Development APKs are not release-signed.
+
+## 0.1.1 compatibility patch
+Audio-only calls use a background WebRTC initializer, software audio effects, compatible software codec factories (no video track or EGL), guarded asynchronous negotiation, and device-local diagnostic markers. If a process exits unexpectedly, the next launch shows the last call stage and Android exit category. No diagnostic is transmitted. Physical testing remains required.

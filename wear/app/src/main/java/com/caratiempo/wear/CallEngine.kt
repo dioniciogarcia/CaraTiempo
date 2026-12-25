@@ -12,14 +12,20 @@ import org.webrtc.*
 import org.webrtc.audio.JavaAudioDeviceModule
 import java.util.concurrent.TimeUnit
 
+private object RtcBootstrap {
+    private var ready=false
+    @Synchronized fun initialize(context:Context){
+        if(!ready){PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions());ready=true}
+    }
+}
 class CallEngine(private val context:Context, private val ended:()->Unit) {
     private val main=Handler(Looper.getMainLooper())
     private val client=OkHttpClient.Builder().pingInterval(15,TimeUnit.SECONDS).build()
     private val audio=context.getSystemService(AudioManager::class.java)
-    private val adm:JavaAudioDeviceModule
-    private val factory:PeerConnectionFactory
-    private val audioSource:AudioSource
-    private val audioTrack:AudioTrack
+    private lateinit var adm:JavaAudioDeviceModule
+    private lateinit var factory:PeerConnectionFactory
+    private lateinit var audioSource:AudioSource
+    private lateinit var audioTrack:AudioTrack
     private var oldMode=audio.mode
     private var socket:WebSocket?=null
     private var pc:PeerConnection?=null
@@ -44,6 +50,7 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
             if(stopped)return
             if(lastPong>0&&System.currentTimeMillis()-lastPong>55_000){socket?.cancel();lastPong=0}
             send("ping")
+            guarded("Collecting audio connection statistics"){
             refreshRoutes()
             pc?.getStats { report ->
                 val all=report.statsMap.values
@@ -55,24 +62,56 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
                 val path=if(local?.members?.get("candidateType")=="relay"||remote?.members?.get("candidateType")=="relay")"Relay" else "Direct"
                 main.post{if(!stopped)Calls.update{it.copy(metrics=if(rtt==null) "" else "$path · ${(rtt*1000).toInt()} ms")}}
             }
-            main.postDelayed(this,10000)
+            }
+            if(!stopped)main.postDelayed(this,10000)
         }
     }
     init {
-        PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions())
-        adm=JavaAudioDeviceModule.builder(context).setUseHardwareAcousticEchoCanceler(true).setUseHardwareNoiseSuppressor(true).createAudioDeviceModule()
-        factory=PeerConnectionFactory.builder().setAudioDeviceModule(adm)
-            .createPeerConnectionFactory()
-        val constraints=MediaConstraints()
-        audioSource=factory.createAudioSource(constraints)
-        audioTrack=factory.createAudioTrack("voice",audioSource)
-        audioTrack.setEnabled(true)
+        try {
+            CallDiagnostics.stage(context,"Selecting communication audio")
+            audio.mode=AudioManager.MODE_IN_COMMUNICATION
+            val headset=available().firstOrNull{it.type in listOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO,AudioDeviceInfo.TYPE_BLE_HEADSET,AudioDeviceInfo.TYPE_WIRED_HEADSET,AudioDeviceInfo.TYPE_USB_HEADSET)}
+            val target=headset?:available().firstOrNull{it.type==AudioDeviceInfo.TYPE_BUILTIN_SPEAKER}
+            if(target!=null)runCatching{audio.setCommunicationDevice(target)}
+            CallDiagnostics.stage(context,"Loading WebRTC native library")
+            RtcBootstrap.initialize(context)
+            CallDiagnostics.stage(context,"Preparing microphone and speaker")
+            // Wear hardware echo/noise effects can vary by firmware and route.
+            // Let the WebRTC software audio processor handle these functions.
+            adm=JavaAudioDeviceModule.builder(context)
+                .setUseHardwareAcousticEchoCanceler(false)
+                .setUseHardwareNoiseSuppressor(false)
+                .createAudioDeviceModule()
+            CallDiagnostics.stage(context,"Creating WebRTC factory")
+            // Provide compatible factories without EGL/GPU initialization. The
+            // watch never creates a video track and rejects incoming video.
+            factory=PeerConnectionFactory.builder().setAudioDeviceModule(adm)
+                .setVideoEncoderFactory(SoftwareVideoEncoderFactory())
+                .setVideoDecoderFactory(SoftwareVideoDecoderFactory())
+                .createPeerConnectionFactory()
+            CallDiagnostics.stage(context,"Creating audio track")
+            audioSource=factory.createAudioSource(MediaConstraints())
+            audioTrack=factory.createAudioTrack("voice",audioSource)
+            audioTrack.setEnabled(true)
+        }catch(e:Throwable){
+            releaseMedia();throw e
+        }
+    }
+    private fun releaseMedia(){
+        if(::audioTrack.isInitialized)runCatching{audioTrack.dispose()}
+        if(::audioSource.isInitialized)runCatching{audioSource.dispose()}
+        if(::factory.isInitialized)runCatching{factory.dispose()}
+        if(::adm.isInitialized)runCatching{adm.release()}
+        runCatching{audio.clearCommunicationDevice();audio.mode=oldMode}
+    }
+    private inline fun guarded(stage:String,block:()->Unit){
+        if(stopped)return
+        try{block()}catch(e:Exception){CallDiagnostics.stage(context,stage);fail("Call error: "+stage)}
+        catch(e:LinkageError){CallDiagnostics.stage(context,stage);fail("WebRTC library unavailable")}
     }
     fun start(pass:String,roomId:String,name:String){
         password=pass;room=roomId;contactName=name
-        audio.mode=AudioManager.MODE_IN_COMMUNICATION
-        val headset=available().firstOrNull{it.type in listOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO,AudioDeviceInfo.TYPE_BLE_HEADSET,AudioDeviceInfo.TYPE_WIRED_HEADSET,AudioDeviceInfo.TYPE_USB_HEADSET)}
-        if(headset!=null)route(headset.id) else available().firstOrNull{it.type==AudioDeviceInfo.TYPE_BUILTIN_SPEAKER}?.let{route(it.id)}
+        refreshRoutes()
         Calls.update{it.copy(active=true,status="Calling…",contact=Contact(room,contactName))}
         connect()
         main.post(tick)
@@ -95,15 +134,16 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
         refreshRoutes()
         if(!ok)Calls.update{it.copy(status="Audio route unavailable")}
     }
-    fun mute(){val v=!Calls.state.value.muted;audioTrack.setEnabled(!v);Calls.update{it.copy(muted=v)}}
+    fun mute(){guarded("Muting microphone"){val v=!Calls.state.value.muted;audioTrack.setEnabled(!v);Calls.update{it.copy(muted=v)}}}
     private fun connect(){
         if(stopped)return
+        CallDiagnostics.stage(context,"Connecting signaling")
         signalingGate.reset()
         socket=client.newWebSocket(Request.Builder().url(BASE.replace("https://","wss://")+"/socket/"+room).build(),object:WebSocketListener(){
             override fun onOpen(ws:WebSocket,response:Response){main.post{if(socket===ws&&!stopped){
                 lastPong=System.currentTimeMillis();send("join","accountToken" to password,"deviceId" to Preferences.device(context),"mode" to "auto")
             }}}
-            override fun onMessage(ws:WebSocket,text:String){main.post{if(socket===ws&&!stopped)runCatching{handle(JSONObject(text))}.onFailure{fail("Signaling error")}}}
+            override fun onMessage(ws:WebSocket,text:String){main.post{if(socket===ws&&!stopped)guarded("Processing signaling"){handle(JSONObject(text))}}}
             override fun onFailure(ws:WebSocket,t:Throwable,response:Response?){main.post{lost(ws)}}
             override fun onClosed(ws:WebSocket,code:Int,reason:String){main.post{lost(ws)}}
         })
@@ -113,7 +153,7 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
         socket=null;signalingGate.reset();closePeer();lastPong=0
         if(reconnects++>=3){fail("Connection lost. Please call again.");return}
         Calls.update{it.copy(status="Reconnecting…",connected=false)}
-        main.postDelayed({connect()},1500L*reconnects)
+        main.postDelayed({guarded("Reconnecting signaling"){connect()}},1500L*reconnects)
     }
     private fun send(type:String,vararg fields:Pair<String,Any?>){
         val activeSocket=socket?:return
@@ -128,6 +168,7 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
             "joined"->{
                 if(!signalingGate.acceptJoined())return
                 authorized=true
+                CallDiagnostics.stage(context,"Waiting for the other person")
                 lastPong=System.currentTimeMillis()
                 reconnects=0;restartCount=0
                 val a=m.getJSONArray("iceServers")
@@ -145,12 +186,15 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
                 if(m.optString("pair")!=pair)return
                 val p=pc?:return;val desc=m.getJSONObject("sdp")
                 val offer=m.getString("type")=="offer";val current=epoch
+                CallDiagnostics.stage(context,"Setting remote description")
                 p.setRemoteDescription(object:SdpAdapter(){
                     override fun onSetSuccess(){main.post{
                         if(stopped||epoch!=current)return@post
+                        guarded("Applying remote description"){
                         remoteSet=true;queued.forEach{p.addIceCandidate(it)};queued.clear()
                         if(offer){p.transceivers.filter{it.receiver.track()?.kind()=="video"}.forEach{it.setDirection(RtpTransceiver.RtpTransceiverDirection.INACTIVE)};createSdp(false)}
                         cap()
+                        }
                     }}
                     override fun onSetFailure(error:String){main.post{if(epoch==current)fail("Media negotiation failed")}}
                 },SessionDescription(if(offer)SessionDescription.Type.OFFER else SessionDescription.Type.ANSWER,desc.getString("sdp")))
@@ -160,6 +204,7 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
         }
     }
     private fun makePeer(m:JSONObject){
+        CallDiagnostics.stage(context,"Creating peer connection")
         closePeer();pair=m.getString("pair");val current=epoch
         val selected=if(m.optBoolean("direct"))servers.filter{it.urls.any{u->u.startsWith("stun:")}}else servers
         val config=PeerConnection.RTCConfiguration(selected).apply{sdpSemantics=PeerConnection.SdpSemantics.UNIFIED_PLAN}
@@ -170,11 +215,11 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
                 if(stopped||epoch!=current)return@post
                 when(s){
                     PeerConnection.IceConnectionState.CONNECTED,PeerConnection.IceConnectionState.COMPLETED->{
-                        restartCount=0;Calls.update{it.copy(connected=true,status="Connected",started=if(it.started==0L)System.currentTimeMillis() else it.started)}
+                        CallDiagnostics.stage(context,"Voice connected");restartCount=0;Calls.update{it.copy(connected=true,status="Connected",started=if(it.started==0L)System.currentTimeMillis() else it.started)}
                         send("media","pair" to pair,"camera" to false);cap()
                     }
                     PeerConnection.IceConnectionState.FAILED->restart()
-                    PeerConnection.IceConnectionState.DISCONNECTED->{Calls.update{it.copy(connected=false,status="Reconnecting…")};main.postDelayed({if(epoch==current&&!Calls.state.value.connected)restart()},4000)}
+                    PeerConnection.IceConnectionState.DISCONNECTED->{Calls.update{it.copy(connected=false,status="Reconnecting…")};main.postDelayed({if(epoch==current&&!Calls.state.value.connected)guarded("Restarting media"){restart()}},4000)}
                     else->{}
                 }
             }}
@@ -186,26 +231,31 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
             override fun onRemoveStream(s:MediaStream){}
             override fun onDataChannel(d:DataChannel){}
             override fun onRenegotiationNeeded(){}
-            override fun onAddTrack(receiver:RtpReceiver,streams:Array<MediaStream>){if(receiver.track() is VideoTrack)receiver.track()?.setEnabled(false)}
-            override fun onTrack(transceiver:RtpTransceiver){if(transceiver.receiver.track() is VideoTrack)transceiver.receiver.track()?.setEnabled(false)}
+            override fun onAddTrack(receiver:RtpReceiver,streams:Array<MediaStream>){}
+            override fun onTrack(transceiver:RtpTransceiver){}
         })?:run{fail("Could not initialize WebRTC");return}
         pc=p
+        CallDiagnostics.stage(context,"Adding microphone track")
         audioSender=p.addTrack(audioTrack,listOf("room"))
         if(offer)createSdp(true)
         Calls.update{it.copy(status="Connecting…")}
-        main.postDelayed({if(epoch==current&&!Calls.state.value.connected&&!stopped)restart()},18000)
+        main.postDelayed({if(epoch==current&&!Calls.state.value.connected&&!stopped)guarded("Restarting media"){restart()}},18000)
     }
     private fun restart(){if(stopped||pair==null)return;if(restartCount++>=3){socket?.cancel();return};send("restart","pair" to pair)}
     private fun createSdp(offer:Boolean){
         val p=pc?:return;val current=epoch
+        CallDiagnostics.stage(context,if(offer)"Creating voice offer" else "Creating voice answer")
         val observer=object:SdpAdapter(){
             override fun onCreateSuccess(desc:SessionDescription){main.post{
                 if(epoch!=current||stopped)return@post
+                guarded("Setting local description"){
                 val edited=SessionDescription(desc.type,opus(desc.description,32000))
+                CallDiagnostics.stage(context,"Setting local description")
                 p.setLocalDescription(object:SdpAdapter(){
-                    override fun onSetSuccess(){main.post{if(epoch==current&&!stopped){val actual=p.localDescription?:edited;send(if(offer)"offer" else "answer","pair" to pair,"sdp" to JSONObject().put("type",if(offer)"offer" else "answer").put("sdp",actual.description));cap()}}}
+                    override fun onSetSuccess(){main.post{if(epoch==current&&!stopped)guarded("Sending local description"){val actual=p.localDescription?:edited;send(if(offer)"offer" else "answer","pair" to pair,"sdp" to JSONObject().put("type",if(offer)"offer" else "answer").put("sdp",actual.description));cap();CallDiagnostics.stage(context,"Waiting for direct media connection")}}}
                     override fun onSetFailure(error:String){main.post{if(epoch==current)fail("Local media negotiation failed")}}
                 },edited)
+                }
             }}
             override fun onCreateFailure(error:String){main.post{if(epoch==current)fail("Could not negotiate call")}}
         }
@@ -222,15 +272,15 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
     }
     private fun closePeer(){
         epoch++;Calls.update{it.copy(connected=false,metrics="")}
-        pc?.close();pc?.dispose();pc=null;pair=null;audioSender=null;remoteSet=false;queued.clear()
+        val old=pc;pc=null;runCatching{old?.close()};runCatching{old?.dispose()};pair=null;audioSender=null;remoteSet=false;queued.clear()
     }
     private fun fail(message:String){stop(message,false);ended()}
     fun stop(message:String="Call ended",notifyPeer:Boolean=true){
         if(stopped)return;stopped=true;main.removeCallbacksAndMessages(null)
         if(notifyPeer)send("leave");socket?.close(1000,"left");socket=null;signalingGate.reset()
-        closePeer();audioTrack.dispose();audioSource.dispose();factory.dispose();adm.release()
-        runCatching{audio.clearCommunicationDevice();audio.mode=oldMode}
+        closePeer();releaseMedia()
         password="";client.dispatcher.executorService.shutdown();client.connectionPool.evictAll()
+        CallDiagnostics.finish(context,if(message=="Call ended")null else message)
         Calls.state.value=CallState(status=message)
     }
 }

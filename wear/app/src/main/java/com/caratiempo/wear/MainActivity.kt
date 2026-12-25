@@ -60,6 +60,7 @@ class MainActivity:ComponentActivity(){
     }
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
+        CallDiagnostics.recover(this)
         // Do not force the watch screen to stay awake; the voice service owns the call.
         setContent{
             MaterialTheme(colorScheme=darkColorScheme(primary=Mint,onPrimary=Ink,background=Ink,surface=Panel,onSurface=Color.White,error=Red)){
@@ -136,6 +137,8 @@ class MainActivity:ComponentActivity(){
             if(busy)CircularProgressIndicator(Modifier.size(24.dp),strokeWidth=2.dp)
             val info=permissionError.ifBlank{message.ifBlank{if(callStatus=="Ready")"" else callStatus}}
             if(info.isNotBlank())Text(info,color=Quiet,fontSize=12.sp,textAlign=TextAlign.Center)
+            val diagnostic=CallDiagnostics.report(this@MainActivity)
+            if(diagnostic.isNotEmpty())Text("Last call: "+diagnostic,color=Quiet,fontSize=11.sp,textAlign=TextAlign.Center)
             Text("v"+BuildConfig.VERSION_NAME,color=Quiet,fontSize=10.sp)
         }
     }
