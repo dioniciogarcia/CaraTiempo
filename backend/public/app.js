@@ -14,10 +14,12 @@ let resetOnJoin=false;
 let invite='';
 const roomParam=new URLSearchParams(location.search).get('call')||'';
 const accountRoom=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(roomParam)?roomParam:'';
-const accountToken=accountRoom?sessionStorage.getItem('ct.token')||'':'';
-const accountCall=!!accountRoom;
-const callLifecycle=createAccountCallLifecycle({roomId:accountRoom,token:accountToken,navigate:url=>location.replace(url),storeMessage:msg=>{try{sessionStorage.setItem('ct.callResult',msg)}catch{}}});
-if(accountCall&&!accountToken)location.replace('/accounts');
+// Inside Contacts (shell.js) the call starts by itself and closes back into it; opened directly it works as before.
+let shell=null;try{if(window.parent!==window)shell=window.parent.ctShell||null}catch{}
+let accountToken='';if(accountRoom)try{accountToken=localStorage.getItem('ct.token')||sessionStorage.getItem('ct.token')||''}catch{}
+const accountCall=!!accountRoom,autoJoin=accountCall&&!!shell;
+const callLifecycle=createAccountCallLifecycle({roomId:accountRoom,token:accountToken,navigate:url=>shell?shell.close():location.replace(url),storeMessage:msg=>{try{sessionStorage.setItem('ct.callResult',msg)}catch{}}});
+if(accountCall&&!accountToken){if(shell)shell.close();else location.replace('/accounts')}
 let callContext=null;try{const c=JSON.parse(sessionStorage.getItem('ct.callContext'));if(c?.id===accountRoom&&/^[a-zA-Z0-9_]{3,24}$/.test(c.name))callContext=c}catch{}
 try{
  const fromLink=new URLSearchParams(location.hash.slice(1)).get('invite');
@@ -32,8 +34,8 @@ strings.en.accountInvalid='Call unavailable or account expired. Return to Contac
 if(accountCall){strings.en.room='Contact call';strings.es.room='Llamada de contacto';strings.en.join='Join';strings.es.join='Entrar';strings.en.leave='End';strings.es.leave='Finalizar';}
 strings.en.callEnded='Call ended.';strings.es.callEnded='Llamada finalizada.';
 strings.en.deviceBusy='Already in this call on another device.';strings.es.deviceBusy='Ya estás en esta llamada en otro dispositivo.';
-Object.assign(strings.en,{back:'Back to Contacts',close:'Close',settingsShort:'Settings',details:'Call details',sound:'Sound',fit:'Show the whole video',fill:'Fill the screen',cameraPrompt:'Turn on camera',theme:'Appearance',themeSystem:'Same as phone',themeLight:'Light',themeDark:'Dark',language:'Language',videoTitle:'Video',audioTitle:'Audio',micTitle:'Microphone',connectionTitle:'Connection',minimum:'Lowest',maximum:'Highest',invited:'You’re invited',cancel:'Cancel',voiceCall:'CaraTiempo voice call',videoCall:'CaraTiempo video call'});
-Object.assign(strings.es,{back:'Volver a Contactos',close:'Cerrar',settingsShort:'Ajustes',details:'Detalles de la llamada',sound:'Sonido',fit:'Ver el video completo',fill:'Llenar la pantalla',cameraPrompt:'Activar cámara',theme:'Apariencia',themeSystem:'Igual que el teléfono',themeLight:'Claro',themeDark:'Oscuro',language:'Idioma',videoTitle:'Video',audioTitle:'Audio',micTitle:'Micrófono',connectionTitle:'Conexión',minimum:'Mínimo',maximum:'Máximo',invited:'Te invitaron',cancel:'Cancelar',voiceCall:'Llamada de voz de CaraTiempo',videoCall:'Videollamada de CaraTiempo'});
+Object.assign(strings.en,{floating:'Small floating window',showContacts:'Show contacts',hideContacts:'Hide contacts',micTestLink:'Test your microphone',back:'Back to Contacts',close:'Close',settingsShort:'Settings',details:'Call details',sound:'Sound',fit:'Show the whole video',fill:'Fill the screen',cameraPrompt:'Turn on camera',theme:'Appearance',themeSystem:'Same as phone',themeLight:'Light',themeDark:'Dark',language:'Language',videoTitle:'Video',audioTitle:'Audio',micTitle:'Microphone',connectionTitle:'Connection',minimum:'Lowest',maximum:'Highest',invited:'You’re invited',cancel:'Cancel',voiceCall:'CaraTiempo voice call',videoCall:'CaraTiempo video call'});
+Object.assign(strings.es,{floating:'Ventana flotante pequeña',showContacts:'Mostrar contactos',hideContacts:'Ocultar contactos',micTestLink:'Prueba tu micrófono',back:'Volver a Contactos',close:'Cerrar',settingsShort:'Ajustes',details:'Detalles de la llamada',sound:'Sonido',fit:'Ver el video completo',fill:'Llenar la pantalla',cameraPrompt:'Activar cámara',theme:'Apariencia',themeSystem:'Igual que el teléfono',themeLight:'Claro',themeDark:'Oscuro',language:'Idioma',videoTitle:'Video',audioTitle:'Audio',micTitle:'Micrófono',connectionTitle:'Conexión',minimum:'Mínimo',maximum:'Máximo',invited:'Te invitaron',cancel:'Cancelar',voiceCall:'Llamada de voz de CaraTiempo',videoCall:'Videollamada de CaraTiempo'});
 if(accountCall){
  // The one who placed the call hears it ringing; the one who answered is just connecting.
  strings.en.waitingMsg=callContext?.outgoing?'Calling…':'Connecting…';strings.es.waitingMsg=callContext?.outgoing?'Llamando…':'Conectando…';
@@ -58,7 +60,7 @@ if(invite||accountCall){
 $('remember').onchange=()=>{if(!$('remember').checked)save('password',null)};
 $('theme').value=window.ctTheme.get();
 $('theme').onchange=()=>window.ctTheme.set($('theme').value);
-let outputs=[],outputId='',outputStatus='',outputBusy=false,micSpeaker='',micStatus='',speakerMicStatus='';
+let savedOutput=read('output',''),outputs=[],outputId='',outputStatus='',outputBusy=false,micSpeaker='',micStatus='',speakerMicStatus='';
 const canRoute=()=>typeof $('remote').setSinkId==='function';
 function renderOutput(){
  const selected=outputs.find(x=>x.id===outputId);
@@ -89,7 +91,7 @@ function renderMedia(){
 function syncView(){
  const d=document.body.dataset;
  d.phase=active?'active':joining?'joining':'idle';d.state=state;d.kind=accountCall?'contact':invite?'invite':'room';
- d.connected=String(connected);d.muted=String(muted);d.wants=callContext?.video?'video':'voice';
+ d.auto=String(autoJoin);d.connected=String(connected);d.muted=String(muted);d.wants=callContext?.video?'video':'voice';
  d.remote=String(active&&!!remoteVideoTrack);d.local=String(!!videoTrack&&!previewHidden);
  d.problem=String(!active&&!joining&&!['idleMsg','left','callEnded'].includes(message));
  $('cameraPrompt').hidden=!(accountCall&&callContext?.video&&connected&&!videoTrack&&!videoBusy&&!cameraUsed);
@@ -104,7 +106,7 @@ function switchAudio(mode,media){
 function render(){
  document.documentElement.lang=lang;
  for(const e of document.querySelectorAll('[data-t]'))e.textContent=t(e.dataset.t);
- if(accountCall){$('callHeading').textContent=callContext?callContext.name.charAt(0).toUpperCase()+callContext.name.slice(1):t('room');$('cancelAccountCall').hidden=active||joining;$('cancelAccountCall').textContent=t('cancel')}
+ if(accountCall){$('callHeading').textContent=callContext?callContext.name.charAt(0).toUpperCase()+callContext.name.slice(1):t('room');$('cancelAccountCall').hidden=active||(joining&&!autoJoin);$('cancelAccountCall').textContent=t('cancel')}
  else if(invite&&!active&&!joining)$('callHeading').textContent=t('invited');
  $('language').value=lang;
  for(const e of document.querySelectorAll('[data-l]'))e.setAttribute('aria-label',t(e.dataset.l));
@@ -138,6 +140,8 @@ async function refreshOutputs(){
  if(outputId&&!outputs.some(o=>o.id===outputId)){
   const result=await setOutput($('remote'),'');if(result.ok){outputId=result.id;outputStatus='outputGone'}else outputStatus='outputFailed';
  }
+ // Use the speakers chosen last time, once, if they are connected.
+ if(savedOutput&&!outputId){const id=savedOutput;if(outputs.some(o=>o.id===id)){savedOutput='';const result=await setOutput($('remote'),id);if(result.ok)outputId=result.id}}
  select.value=outputId;renderOutput()
  }catch{renderOutput()}
 }
@@ -145,7 +149,7 @@ async function chooseOutput(id){
  if(outputBusy)return;outputBusy=true;renderOutput();
  try{
  const result=await setOutput($('remote'),id);
- if(result.ok){outputId=result.id;outputStatus='outputSelected';await refreshOutputs()}else outputStatus=result.reason==='unsupported'?'outputUnsupported':'outputFailed';
+ if(result.ok){outputId=result.id;savedOutput='';save('output',outputId);outputStatus='outputSelected';await refreshOutputs()}else outputStatus=result.reason==='unsupported'?'outputUnsupported':'outputFailed';
  }finally{outputBusy=false;$('outputDevice').value=outputId;renderOutput()}
 }
 $('outputToggle').onclick=()=>{$('outputPanel').showModal();refreshOutputs()};
@@ -281,7 +285,7 @@ async function makePeer(m){
   if(!isCurrent())return;
   const s=p.connectionState,ice=p.iceConnectionState;
   if(s==='failed'||ice==='failed'){connected=false;requestRestart();return}
-  if(s==='connected'||(!s&&['connected','completed'].includes(ice))){clearTimeout(dropTimer);connected=true;restarts=0;started ||= Date.now();setState('connected','connectedMsg');sendCamera(!!videoTrack);configureVideoSender();for(const sender of p.getSenders())if(sender.track?.kind==='audio')capSender(sender,config.opusRate);return}
+  if(s==='connected'||(!s&&['connected','completed'].includes(ice))){clearTimeout(dropTimer);connected=true;restarts=0;started ||= Date.now();setState('connected','connectedMsg');sendCamera(!!videoTrack);configureVideoSender();for(const sender of p.getSenders())if(sender.track?.kind==='audio')capSender(sender,config.opusRate);if(autoJoin&&callContext?.video&&!cameraUsed){cameraUsed=true;openCamera()}return}
   if(s==='disconnected'||ice==='disconnected'){connected=false;setState('reconnect','reconnectMsg');clearTimeout(dropTimer);dropTimer=setTimeout(()=>{if(isCurrent()&&!connected)requestRestart()},4000)}
  };
  p.onconnectionstatechange=check;p.oniceconnectionstatechange=check;
@@ -449,4 +453,7 @@ setInterval(async()=>{
 },1000);
 if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 
+// The Back button on Contacts asks the call to hang up properly.
+if(shell)window.ctLeave=()=>{if(active||joining||accountCall)leave()};
 if(accountCall)checkAccountRoom();
+if(autoJoin&&accountToken)$('setup').requestSubmit();

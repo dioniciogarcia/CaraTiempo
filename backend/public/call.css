@@ -124,3 +124,6 @@
  [data-remote=false] .local-box{right:auto;left:calc(16px + var(--left))}
 }
 @media (max-height:500px) and (max-width:830px) and (orientation:landscape){[data-remote=true] .shell{margin-left:0;max-width:420px}}
+
+/* A contact call opened from Contacts dials by itself: only Cancel is needed. */
+[data-auto=true] .join{display:none}[data-auto=true] .setup-actions{justify-content:center}[data-auto=true][data-phase=joining] #setup{visibility:visible}

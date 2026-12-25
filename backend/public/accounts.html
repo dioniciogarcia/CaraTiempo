@@ -3,11 +3,11 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#080d18"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="CaraTiempo"><meta name="format-detection" content="telephone=no">
 <title>CaraTiempo</title><link rel="manifest" href="/manifest.json"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="icon" href="/icon.svg" type="image/svg+xml">
-<script src="/theme.js?v=70"></script>
+<script src="/theme.js?v=80"></script>
 <link rel="preload" href="/fonts/jakarta-semibold.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="/fonts/jakarta-extrabold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=70"><link rel="stylesheet" href="/accounts.css?v=70">
+<link rel="stylesheet" href="/style.css?v=90"><link rel="stylesheet" href="/accounts.css?v=90"><link rel="stylesheet" href="/desk.css?v=90">
 </head><body class="contacts-page"><div class="status-strip" aria-hidden="true"></div><main class="account-shell">
-<header class="account-header"><h1>CaraTiempo</h1><button id="me" type="button" data-open="settings" aria-label="Settings and your account" data-l="settingsAccount"><span class="avatar" id="meAvatar" aria-hidden="true"></span></button></header>
+<header class="account-header"><h1>CaraTiempo</h1><a class="round i-link desk" id="roomLink" href="/?room=1" aria-label="Private room" data-l="room"></a><button id="me" class="phone" type="button" data-open="settings" aria-label="Settings and your account" data-l="settingsAccount"><span class="avatar" id="meAvatar" aria-hidden="true"></span></button></header>
 <section id="login" hidden><div class="login-inner">
 <h1 id="loginTitle">CaraTiempo</h1><p class="login-sub" id="loginSub" data-t="signInSub">Sign in to call your contacts</p>
 <form id="credentials"><div class="field"><label for="username" data-t="username">Username</label><input id="username" required minlength="3" maxlength="24" autocapitalize="none" autocorrect="off" autocomplete="username" spellcheck="false" enterkeyhint="next"></div>
@@ -19,13 +19,23 @@
 <a class="login-room" href="/?room=1" data-t="room">Private room</a>
 </div></section>
 <section id="lobby" hidden>
-<div class="big-actions"><a class="big i-link" href="/?room=1"><span data-t="room">Private room</span></a><button type="button" class="big i-add" data-open="add"><span data-t="add">Add contact</span></button></div>
+<div class="big-actions phone"><a class="big i-link" href="/?room=1"><span data-t="room">Private room</span></a><button type="button" class="big i-add" data-open="add"><span data-t="add">Add contact</span></button></div>
 <p id="message" role="status" class="message" hidden></p>
+<div id="addSlot" class="desk"></div>
+<div class="side-list">
+<div id="notifyCard" class="notify" hidden><span class="icon i-bell" aria-hidden="true"></span><h2 data-t="notifyTitle">Get calls when CaraTiempo is closed</h2><p id="notifyText"></p><div class="pair"><button type="button" class="pill quiet" id="notifyLater" data-t="notNow">Not now</button><button type="button" class="pill" id="notifyYes"></button></div></div>
+<div id="missed" class="contact-list"></div>
 <div id="friends" class="contact-list"></div>
-<div class="tools" id="tools"><span class="presence-dot" aria-hidden="true"></span><span id="connectionState" role="status">Waiting for calls</span><button type="button" class="round quiet i-refresh" id="refresh" aria-label="Refresh contacts" data-l="refresh"></button></div>
-<p class="hint" data-t="keepOpen">Keep CaraTiempo open to receive calls. Calls can't reach this phone while Safari is closed or asleep.</p>
+<div class="tools phone" id="tools"><span class="presence-dot" aria-hidden="true"></span><span id="connectionState" role="status">Waiting for calls</span><button type="button" class="round quiet i-refresh" id="refresh" aria-label="Refresh contacts" data-l="refresh"></button></div>
+<p class="hint" id="reach">Keep CaraTiempo open to receive calls. Calls can't reach this phone while Safari is closed or asleep.</p>
+</div>
+<button type="button" class="me-row desk" data-open="settings" aria-label="Settings and your account" data-l="settingsAccount"><span class="avatar" id="footAvatar" aria-hidden="true"></span><span class="grow"><strong id="footName"></strong><small id="footState"><span class="presence-dot" aria-hidden="true"></span><span></span></small></span><span class="icon i-gear" aria-hidden="true"></span></button>
 </section>
 </main>
+<section id="stage" class="stage desk" aria-labelledby="stageName" hidden><button type="button" class="stage-remove" id="stageRemove" data-t="removeContact">Remove contact</button>
+<div class="stage-foot"><div><h1 id="stageName"></h1><div class="stage-calls" id="stageCalls"><button type="button" class="pill i-video" id="stageVideo" data-t="videoCallShort">Video call</button><button type="button" class="pill white i-call" id="stageVoice" data-t="voiceCallShort">Voice call</button></div></div>
+<div class="stage-devices"><div class="device" data-device><span class="icon i-mic" aria-hidden="true"></span><div><label for="micChoice" data-t="microphone">Microphone</label><select id="micChoice"></select></div></div><div class="device" data-device hidden><span class="icon i-sound" aria-hidden="true"></span><div><label for="speakerChoice" data-t="speakers">Speakers</label><select id="speakerChoice"></select></div></div></div></div></section>
+<div id="insets" aria-hidden="true"></div>
 <section id="incoming" class="incoming" aria-live="polite" hidden></section>
 
 <dialog id="add" class="sheet" aria-labelledby="addTitle"><div class="sheet-head"><h2 id="addTitle" tabindex="-1" autofocus data-t="add">Add contact</h2><button type="button" class="round quiet i-close" data-close aria-label="Close" data-l="close"></button></div>
@@ -39,13 +49,23 @@
 
 <dialog id="confirm" class="sheet" aria-labelledby="confirmTitle"><h2 id="confirmTitle" tabindex="-1" autofocus></h2><p class="sheet-intro" id="confirmText"></p><div class="pair"><button type="button" class="pill quiet" data-close data-t="cancel">Cancel</button><button type="button" class="pill danger" id="confirmYes"></button></div></dialog>
 
-<dialog id="settings" class="panel" aria-labelledby="settingsTitle"><div class="sheet-head"><h2 id="settingsTitle" tabindex="-1" autofocus data-t="settings">Settings</h2><button type="button" class="round quiet i-close" data-close aria-label="Close" data-l="close"></button></div>
+<dialog id="settings" class="panel" aria-labelledby="settingsTitle" data-section="account"><nav class="settings-nav desk" id="settingsNav" aria-label="Settings" data-l="settings"><div class="top"><button type="button" class="round i-back" data-close aria-label="Close" data-l="close"></button><span data-t="settings">Settings</span></div>
+<button type="button" class="nav-item i-phone" data-go="account" data-t="secAccount">Account and devices</button><button type="button" class="nav-item i-bell" data-go="notify" data-t="notifySetting">Call notifications</button><button type="button" class="nav-item i-mic" data-go="mic" data-t="secMic">Microphone and sound</button><button type="button" class="nav-item i-video" data-go="video" data-t="video">Video</button><button type="button" class="nav-item i-tune" data-go="connection" data-t="secConnection">Connection</button><button type="button" class="nav-item i-moon" data-go="look" data-t="secLook">Appearance and language</button>
+<button type="button" class="nav-item i-logout" id="settingsSignOut" data-t="signOut">Sign out</button></nav>
+<div class="settings-body"><h2 id="sectionTitle" class="desk"></h2><div class="sheet-head phone"><h2 id="settingsTitle" tabindex="-1" autofocus data-t="settings">Settings</h2><button type="button" class="round quiet i-close" data-close aria-label="Close" data-l="close"></button></div>
 <p class="message" data-message role="status" hidden></p>
-<div class="group"><div class="contact account-row"><span class="avatar" id="accountAvatar" aria-hidden="true"></span><div class="contact-body"><div class="contact-title"><h3 id="accountName"></h3><p id="who"></p></div><button type="button" class="text danger" id="logout" data-t="signOut">Sign out</button></div></div></div>
-<div class="group"><div class="set-row"><label for="themeChoice" data-t="theme">Appearance</label><select id="themeChoice"><option value="system" data-t="themeSystem">Same as phone</option><option value="light" data-t="themeLight">Light</option><option value="dark" data-t="themeDark">Dark</option></select></div>
+<div class="group" data-s="account"><div class="contact account-row"><span class="avatar" id="accountAvatar" aria-hidden="true"></span><div class="contact-body"><div class="contact-title"><h3 id="accountName"></h3><p id="who"></p></div><button type="button" class="text danger" id="logout" data-t="signOut">Sign out</button></div></div></div>
+<div class="group" data-s="look"><div class="set-row"><label for="themeChoice" data-t="theme">Appearance</label><select id="themeChoice"><option value="system" data-t="themeSystem">Same as phone</option><option value="light" data-t="themeLight">Light</option><option value="dark" data-t="themeDark">Dark</option></select></div>
 <div class="set-row"><label for="language" data-t="language">Language</label><select id="language"><option value="en">English</option><option value="es">Español</option></select></div></div>
-<div class="group"><a class="set-link" href="/mic-test.html" data-t="micTest">Microphone test</a></div>
-<div class="group"><a class="set-link i-tune" href="/?room=1&amp;view=settings"><span data-t="media">Audio, video and connection</span></a></div>
-<div class="group"><h3 data-t="devices">Your devices</h3><div id="deviceList"></div><button type="button" class="text" id="devices" data-t="reloadDevices">Reload list</button></div>
+<div class="group" id="notifyGroup" data-s="notify" hidden><div class="set-row"><label for="notifySwitch" data-t="notifySetting">Call notifications</label><input id="notifySwitch" type="checkbox"></div><p class="hint" id="notifyHint"></p><button type="button" class="text" id="notifyTest" data-t="notifyTest" hidden>Send a test</button></div>
+<div class="group phone"><a class="set-link i-tune" href="/?room=1&amp;view=settings"><span data-t="media">Audio, video and connection</span></a></div>
+<div class="group phone"><a class="set-link i-mic" href="/mic-test.html"><span data-t="micTest">Microphone test</span></a></div>
+<div class="group" data-s="account"><h3 data-t="devices">Your devices</h3><div id="deviceList"></div><button type="button" class="text" id="devices" data-t="reloadDevices">Reload list</button></div>
+<iframe id="mediaFrame" class="desk" title="Settings" allow="microphone; speaker-selection" hidden></iframe></div>
 </dialog>
-<script type="module" src="/accounts-web.js?v=71"></script></body></html>
+
+<dialog id="install" class="sheet" aria-labelledby="installTitle"><div class="sheet-head"><h2 id="installTitle" tabindex="-1" autofocus data-t="installTitle">Add CaraTiempo to your Home Screen</h2><button type="button" class="round quiet i-close" data-close aria-label="Close" data-l="close"></button></div>
+<p class="sheet-intro" data-t="installIntro">iPhone only lets apps on the Home Screen notify you.</p>
+<ol class="steps"><li><span data-t="installStep1">In Safari, tap Share</span><span class="icon i-ios-share" aria-hidden="true"></span></li><li data-t="installStep2">Choose Add to Home Screen</li><li data-t="installStep3">Open CaraTiempo from its new icon, sign in and turn on notifications</li></ol>
+<button type="button" class="pill quiet wide" data-close data-t="close">Close</button></dialog>
+<script type="module" src="/accounts-web.js?v=90"></script></body></html>

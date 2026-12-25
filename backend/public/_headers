@@ -36,6 +36,20 @@
   Cache-Control: no-cache
 /call-ui.js
   Cache-Control: no-cache
+/desk.js
+  Cache-Control: no-cache
+/desk.css
+  Cache-Control: no-cache
+/call-desk.css
+  Cache-Control: no-cache
+/shell.js
+  Cache-Control: no-cache
+/ringer.js
+  Cache-Control: no-cache
+/notify.js
+  Cache-Control: no-cache
+/sw.js
+  Cache-Control: no-cache
 /call.css
   Cache-Control: no-cache
 /fonts/*
