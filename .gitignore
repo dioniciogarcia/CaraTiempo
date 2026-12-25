@@ -8,3 +8,4 @@ local.properties
 *.pfx
 *.p12
 signing-bundle.json
+**/.kotlin/
