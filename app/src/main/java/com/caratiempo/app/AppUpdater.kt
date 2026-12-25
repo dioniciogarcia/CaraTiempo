@@ -1,162 +1,149 @@
 package com.caratiempo.app
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
-import android.net.Uri
-import android.provider.Settings
-import androidx.core.content.FileProvider
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FileDownload
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 
-private data class UpdateRelease(val tag:String,val url:String,val size:Long,val digest:String)
+internal data class UpdateRelease(val tag:String,val url:String,val size:Long,val digest:String,val notes:List<String> = emptyList()){
+    val version get()=tag.removePrefix("v")
+}
+/** A problem the person can read and act on. */
+internal class UpdateProblem(message:String):IOException(message)
 
-private object AppUpdater {
+internal object AppUpdater {
+    private const val REPO="dioniciogarcia/CaraTiempo"
     private val client=OkHttpClient.Builder().followSslRedirects(false)
         .connectTimeout(15,TimeUnit.SECONDS).readTimeout(30,TimeUnit.SECONDS).build()
-    private fun request(url:String)=Request.Builder().url(url).header("User-Agent","CaraTiempo/"+BuildConfig.VERSION_NAME).build()
-    suspend fun check():UpdateRelease?=withContext(Dispatchers.IO){
-        client.newCall(request("https://api.github.com/repos/dioniciogarcia/CaraTiempo/releases/latest")).execute().use { response ->
-            if(response.code==404)return@withContext null
-            if(!response.isSuccessful)throw IOException("GitHub returned HTTP "+response.code)
-            val json=JSONObject(response.body?.string()?:throw IOException("Empty release"))
-            val tag=json.getString("tag_name")
-            if(!UpdateRules.newer(tag,BuildConfig.VERSION_NAME))return@withContext null
-            val expected=UpdateRules.expectedUrl(tag)?:throw IOException("Invalid release tag")
-            val assets=json.getJSONArray("assets")
-            for(i in 0 until assets.length()){
-                val asset=assets.getJSONObject(i)
-                if(asset.getString("name")!="CaraTiempo-$tag.apk")continue
-                val url=asset.getString("browser_download_url")
-                val digest=asset.optString("digest").removePrefix("sha256:")
-                val size=asset.getLong("size")
-                if(url!=expected||!UpdateRules.validDigest(digest)||size !in 1L..200_000_000L)
-                    throw IOException("Release verification data is invalid")
-                return@withContext UpdateRelease(tag,url,size,digest)
+    @Volatile private var transfer:Call?=null
+    private fun request(url:String)=Request.Builder().url(url).header("User-Agent","CaraTiempo/"+BuildConfig.VERSION_NAME)
+
+    suspend fun check(installed:String=BuildConfig.VERSION_NAME):UpdateRelease?=withContext(Dispatchers.IO){
+        val release=client.newCall(request("https://api.github.com/repos/$REPO/releases/latest").build()).execute().use{response->
+            when(response.code){
+                404->return@withContext null
+                403,429->throw UpdateProblem("GitHub is busy right now. Try again in a few minutes.")
             }
-            throw IOException("No Android APK in this release")
-        }
+            if(!response.isSuccessful)throw UpdateProblem("GitHub is not answering (error ${response.code}). Try again later.")
+            parse(JSONObject(response.body?.string()?:throw UpdateProblem("GitHub sent an empty answer. Try again.")),installed)
+        }?:return@withContext null
+        // Notes are a nice extra; an update never fails because of them.
+        val notes=runCatching{client.newCall(request("https://raw.githubusercontent.com/$REPO/${release.tag}/RELEASE_NOTES.md").build()).execute().use{
+            if(it.isSuccessful)UpdateRules.notes(it.body?.source()?.let{s->s.request(20_000);s.buffer.snapshot().utf8()}.orEmpty(),release.tag) else emptyList()
+        }}.getOrDefault(emptyList())
+        release.copy(notes=notes)
     }
-    private fun hash(bytes:ByteArray)=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02x".format(it)}
+    fun parse(json:JSONObject,installed:String):UpdateRelease?{
+        val tag=json.getString("tag_name")
+        if(!UpdateRules.newer(tag,installed))return null
+        val expected=UpdateRules.expectedUrl(tag)
+        val assets=json.getJSONArray("assets")
+        for(i in 0 until assets.length()){
+            val asset=assets.getJSONObject(i)
+            if(asset.getString("name")!="CaraTiempo-$tag.apk")continue
+            val url=asset.getString("browser_download_url")
+            val digest=asset.optString("digest").removePrefix("sha256:")
+            val size=asset.getLong("size")
+            if(url!=expected||!UpdateRules.validDigest(digest)||size !in 1L..200_000_000L)throw UpdateProblem("This update can't be checked for safety, so it was not downloaded.")
+            return UpdateRelease(tag,url,size,digest)
+        }
+        throw UpdateProblem("The new version is still being prepared. Try again in a few minutes.")
+    }
+    private fun hash(bytes:ByteArray)=hex(MessageDigest.getInstance("SHA-256").digest(bytes))
+    private fun hex(bytes:ByteArray)=bytes.joinToString(""){"%02x".format(it)}
     @Suppress("DEPRECATION")
     fun verify(context:Context,file:File,release:UpdateRelease){
         val pm=context.packageManager
         val flags=PackageManager.GET_SIGNING_CERTIFICATES
         val installed=pm.getPackageInfo(context.packageName,flags)
-        val archive=pm.getPackageArchiveInfo(file.absolutePath,flags)?:throw IOException("Invalid Android APK")
+        val archive=pm.getPackageArchiveInfo(file.absolutePath,flags)?:throw UpdateProblem("The downloaded file is damaged. Try again.")
         val current=installed.signingInfo?.apkContentsSigners?.map{hash(it.toByteArray())}?.toSet().orEmpty()
         val incoming=archive.signingInfo?.apkContentsSigners?.map{hash(it.toByteArray())}?.toSet().orEmpty()
         if(!UpdateRules.allowArchive(installed.packageName,archive.packageName,installed.longVersionCode,archive.longVersionCode,current,incoming)||
-            archive.versionName!=release.tag.removePrefix("v"))
-            throw IOException("APK does not match this app's signing key or version. Only compatible updates can be installed.")
+            archive.versionName!=release.version)
+            throw UpdateProblem("This update was not signed by the same developer as your app, so it can't be installed over it.")
     }
-    suspend fun download(context:Context,release:UpdateRelease,progress:suspend (Int)->Unit):File=withContext(Dispatchers.IO){
-        val folder=File(context.cacheDir,"updates").apply{mkdirs()}
-        val temp=File.createTempFile("caratiempo-",".apk",folder)
-        try {
-            val digest=MessageDigest.getInstance("SHA-256")
-            client.newCall(request(release.url)).execute().use { response ->
-                if(!response.isSuccessful||!response.request.url.isHttps)throw IOException("Download failed: HTTP "+response.code)
-                val body=response.body?:throw IOException("Empty APK")
-                var total=0L
-                var last=-1
-                body.byteStream().use { input ->
-                    temp.outputStream().use { output ->
-                        val buffer=ByteArray(65536)
-                        while(true){
-                            coroutineContext.ensureActive()
-                            val n=input.read(buffer)
-                            if(n<0)break
-                            total+=n
-                            if(total>release.size)throw IOException("APK exceeds expected size")
-                            output.write(buffer,0,n);digest.update(buffer,0,n)
-                            val percent=(total*100/release.size).toInt()
-                            if(percent!=last){last=percent;withContext(Dispatchers.Main){progress(percent)}}
-                        }
-                    }
-                }
-                if(total!=release.size||digest.digest().joinToString(""){"%02x".format(it)}!=release.digest)
-                    throw IOException("APK integrity check failed")
-            }
-            verify(context,temp,release)
-            val result=File(folder,"CaraTiempo-${release.tag}.apk")
-            if(result.exists()&&!result.delete())throw IOException("Cannot replace cached APK")
-            if(!temp.renameTo(result))throw IOException("Cannot save APK")
-            result
-        } finally {temp.delete()}
-    }
-    fun install(context:Context,file:File):Boolean {
-        if(!context.packageManager.canRequestPackageInstalls()){
-            context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+context.packageName)))
-            return false
-        }
-        val uri=FileProvider.getUriForFile(context,context.packageName+".updates",file)
-        context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-        return true
-    }
-}
+    private fun folder(context:Context)=File(context.cacheDir,"updates").apply{mkdirs()}
+    /** A finished download from earlier, if it is still there. */
+    fun finished(context:Context,release:UpdateRelease)=File(folder(context),"CaraTiempo-${release.tag}.apk").takeIf{it.length()==release.size}
+    fun clean(context:Context,keep:UpdateRelease?){folder(context).listFiles()?.forEach{if(keep==null||!it.name.startsWith("CaraTiempo-${keep.tag}."))it.delete()}}
+    fun stopTransfer(){transfer?.cancel()}
 
-@Composable internal fun UpdatePanel(){
-    val context=LocalContext.current
-    val scope=rememberCoroutineScope()
-    var release by remember{mutableStateOf<UpdateRelease?>(null)}
-    var file by remember{mutableStateOf<File?>(null)}
-    var busy by remember{mutableStateOf(false)}
-    var percent by remember{mutableIntStateOf(-1)}
-    var message by remember{mutableStateOf("")}
-    fun run(failed:String,block:suspend ()->Unit){
-        busy=true
-        scope.launch{
-            try{block()}catch(e:CancellationException){throw e}
-            catch(e:Exception){message=e.localizedMessage?:failed}
-            finally{busy=false;percent=-1}
-        }
-    }
-    val update=release
-    val apk=file
-    UpdateRow(BuildConfig.VERSION_NAME,message,percent,busy,when{
-        update==null->"Check now"
-        apk==null->"Download (${(update.size+999_999)/1_000_000} MB)"
-        else->"Install"
-    }){
-        when{
-            update==null->{message="Checking for updates…";run("Could not check for updates"){
-                release=AppUpdater.check();message=release?.let{"Version ${it.tag.removePrefix("v")} is available"}?:"You're up to date"
-            }}
-            apk==null->{percent=0;message="Downloading…";run("Download failed"){
-                file=AppUpdater.download(context,update){percent=it};message="Checked and ready to install"
-            }}
-            else->run("Could not open installer"){
-                withContext(Dispatchers.IO){AppUpdater.verify(context,apk,update)}
-                message=if(AppUpdater.install(context,apk))"Confirm the update in Android" else "Allow installs from CaraTiempo, come back and tap Install again"
+    /** Continues a partial download when there is one. [progress] is called on the IO thread. */
+    suspend fun download(context:Context,release:UpdateRelease,progress:(Long)->Unit):File=withContext(Dispatchers.IO){
+        clean(context,release)
+        val folder=folder(context)
+        val part=File(folder,"CaraTiempo-${release.tag}.part")
+        if(part.length()>release.size)part.delete()
+        if(folder.usableSpace<(release.size-part.length())+release.size+50_000_000)throw UpdateProblem("Your phone is almost full. Free up about ${UpdateRules.megabytes(release.size*2+50_000_000)} and try again.")
+        val digest=MessageDigest.getInstance("SHA-256")
+        var total=part.length()
+        if(total<release.size){
+            val call=client.newCall(request(release.url).apply{if(total>0)header("Range","bytes=$total-")}.build())
+            transfer=call
+            call.execute().use{response->
+                if(!response.isSuccessful||!response.request.url.isHttps)throw UpdateProblem("The download was refused (error ${response.code}). Try again later.")
+                val resumed=response.code==206&&response.header("Content-Range")?.startsWith("bytes $total-")==true
+                if(!resumed)total=0
+                if(resumed)readInto(digest,part)
+                val body=response.body?:throw UpdateProblem("The download was empty. Try again.")
+                progress(total)
+                FileOutputStream(part,resumed).use{output->body.byteStream().use{input->
+                    val buffer=ByteArray(65536)
+                    while(true){
+                        coroutineContext.ensureActive()
+                        val n=input.read(buffer)
+                        if(n<0)break
+                        total+=n
+                        if(total>release.size){part.delete();throw UpdateProblem("The download was not what we expected. Try again.")}
+                        output.write(buffer,0,n);digest.update(buffer,0,n)
+                        progress(total)
+                    }
+                }}
             }
+            if(total<release.size)throw IOException("Connection closed early")
+        }else readInto(digest,part)
+        if(hex(digest.digest())!=release.digest){part.delete();throw UpdateProblem("The downloaded file is damaged. Try again.")}
+        val result=File(folder,"CaraTiempo-${release.tag}.apk")
+        result.delete()
+        if(!part.renameTo(result))throw UpdateProblem("Could not save the update. Try again.")
+        result
+    }
+    private fun readInto(digest:MessageDigest,file:File)=file.inputStream().use{input->
+        val buffer=ByteArray(65536)
+        while(true){val n=input.read(buffer);if(n<0)break;digest.update(buffer,0,n)}
+    }
+
+    /** Hands the file to Android. The answer arrives in [UpdateReceiver]. */
+    fun install(context:Context,file:File){
+        val installer=context.packageManager.packageInstaller
+        installer.mySessions.forEach{runCatching{installer.abandonSession(it.sessionId)}}
+        val params=PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply{
+            setAppPackageName(context.packageName);setSize(file.length())
+            // Android may skip its question when an app updates itself; otherwise it asks as usual.
+            setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
+        val id=installer.createSession(params)
+        try{
+            installer.openSession(id).use{session->
+                session.openWrite("CaraTiempo.apk",0,file.length()).use{output->file.inputStream().use{it.copyTo(output,65536)};session.fsync(output)}
+                val answer=PendingIntent.getBroadcast(context,id,Intent(context,UpdateReceiver::class.java).setAction(UpdateReceiver.INSTALL),PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                session.commit(answer.intentSender)
+            }
+        }catch(e:Exception){runCatching{installer.abandonSession(id)};throw e}
     }
-}
-@Composable internal fun UpdateRow(version:String,message:String,percent:Int,busy:Boolean,action:String,onAction:()->Unit){
-    SettingRow(Icons.Outlined.FileDownload,"Version $version",if(percent>=0)"$message $percent%" else message.ifBlank{"App updates"},false){
-        TextAction(action,enabled=!busy,onClick=onAction)
-    }
-    if(percent>=0)LinearProgressIndicator(progress={percent/100f},modifier=Modifier.fillMaxWidth().padding(bottom=14.dp),color=LocalPalette.current.accent,trackColor=LocalPalette.current.track)
 }

@@ -1,4 +1,6 @@
-# CaraTiempo v0.3.0
+# CaraTiempo v0.3.1
+
+New in v0.3.1: a full update screen (Settings > Check for updates) with progress, time left, cancel, resume and what's new; a banner on the contacts screen when a version is ready; and a much smaller APK. **For each release, rewrite RELEASE_NOTES.md**: first line `# <versionName>`, then `- ` lines. The app shows them as "What's new". The icon files under `app/src/main/java/androidx` are copied unchanged from Google's Material Icons (Apache License 2.0); to use another icon, copy its file there too.
 
 New in v0.3.0: redesigned phone app (light and dark follow the phone setting). Calls, accounts, the website and the Wear OS app are unchanged. The private room is now called "Create link" on the main screen; devices and sign out moved to Settings. The font is Plus Jakarta Sans (SIL Open Font License 1.1).
 

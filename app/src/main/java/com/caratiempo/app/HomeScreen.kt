@@ -62,7 +62,7 @@ import androidx.compose.ui.unit.sp
 
 @Composable internal fun HomeScreen(username:String,people:List<Person>,notice:String,busy:Boolean,
     onDismissNotice:()->Unit,onSettings:()->Unit,onLink:()->Unit,onAdd:()->Unit,
-    onCall:(Person,Boolean)->Unit,onRespond:(Person,Boolean)->Unit,onOpen:(Person)->Unit){
+    onCall:(Person,Boolean)->Unit,update:@Composable ()->Unit={},onRespond:(Person,Boolean)->Unit,onOpen:(Person)->Unit){
     val p=LocalPalette.current
     val contacts=people.filter{it.status=="accepted"}
     val requests=people.filter{it.status=="pending"}.sortedBy{it.outgoing}
@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.sp
                 BigAction("Create link",Icons.Rounded.Link,Modifier.weight(1f),onLink)
                 BigAction("Add contact",Icons.Outlined.PersonAdd,Modifier.weight(1f),onAdd)
             }
+            update()
             if(notice.isNotEmpty()){Spacer(Modifier.height(14.dp));Notice(notice,onDismiss=onDismissNotice)}
         }
         if(requests.isNotEmpty()){

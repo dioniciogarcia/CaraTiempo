@@ -3,8 +3,10 @@ package com.caratiempo.app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
@@ -22,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -87,6 +90,9 @@ class MainActivity:ComponentActivity(){
                 val account=remember{AccountState(applicationContext,scope)}
                 val dark=LocalPalette.current.dark
                 var settings by rememberSaveable{mutableStateOf(false)}
+                var updating by rememberSaveable{mutableStateOf(false)}
+                val update by Updates.step.collectAsStateWithLifecycle()
+                val question by Updates.question.collectAsStateWithLifecycle()
                 var sheet by remember{mutableStateOf(Sheet.NONE)}
                 var selected by remember{mutableStateOf<Person?>(null)}
                 var removing by remember{mutableStateOf<Person?>(null)}
@@ -98,12 +104,23 @@ class MainActivity:ComponentActivity(){
                     onDispose{applyCallWindow(false)}
                 }
                 // Dark icons in the status bar only over the light contact and settings screens.
-                val lightBars=!dark&&!state.active&&ringing==null&&(settings||!signedOut)
+                val lightBars=!dark&&!state.active&&ringing==null&&(updating||settings||!signedOut)
                 SideEffect{WindowCompat.getInsetsController(window,window.decorView).apply{isAppearanceLightStatusBars=lightBars;isAppearanceLightNavigationBars=lightBars}}
                 LaunchedEffect(account.token,state.active,owner){
                     if(!state.active)owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED){account.poll()}
                 }
-                LaunchedEffect(state.active){if(state.active){sheet=Sheet.NONE;removing=null;settings=false}}
+                LaunchedEffect(state.active){if(state.active){sheet=Sheet.NONE;removing=null;settings=false;updating=false}}
+                LaunchedEffect(state.active,owner){
+                    if(!state.active)owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){Updates.resumed(this@MainActivity);Updates.checkQuietly(this@MainActivity)}
+                }
+                val showingUpdate=updating&&!state.active&&ringing==null
+                DisposableEffect(showingUpdate,owner){
+                    val watcher=LifecycleEventObserver{_,_->Updates.visible=showingUpdate&&owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)}
+                    Updates.visible=showingUpdate;owner.lifecycle.addObserver(watcher)
+                    onDispose{owner.lifecycle.removeObserver(watcher);Updates.visible=false}
+                }
+                LaunchedEffect(question){question?.let{Updates.question.value=null;runCatching{startActivity(it)}}}
+                LaunchedEffect(Unit){if(Updates.justUpdated(this@MainActivity))account.message="CaraTiempo is updated to ${BuildConfig.VERSION_NAME}."}
                 LaunchedEffect(ringing){if(ringing!=null){sheet=Sheet.NONE;removing=null}}
                 LaunchedEffect(settings,account.token){
                     if(settings&&account.token.isNotEmpty()){while(account.busy)delay(100);account.loadDevices()}
@@ -119,6 +136,11 @@ class MainActivity:ComponentActivity(){
                 val callNotice=state.status.takeUnless{it=="Ready to call"||it=="Call ended"}.orEmpty()
                 val notice=account.message.ifEmpty{callNotice}
                 val dismiss={account.message="";Calls.update{if(it.active)it else it.copy(status="Ready to call")}}
+                val openUpdate={
+                    updating=true
+                    // Opening the screen is the check; a found or running update is shown as it is.
+                    if(update is UpdateStep.Idle||update is UpdateStep.Current||update is UpdateStep.Failed)Updates.check(this@MainActivity)
+                }
                 Surface(modifier=Modifier.fillMaxSize(),color=LocalPalette.current.background){
                     when{
                         state.active->{
@@ -136,6 +158,13 @@ class MainActivity:ComponentActivity(){
                                 localVideo={small->local?.let{if(small)SmallVideo(it,state.cameraFront) else FullVideo(it,mirror=state.cameraFront,fill=true)}})
                         }
                         ringing!=null->IncomingScreen(ringing,onJoin={account.join(ringing){start(it)}},onDecline={account.decline(ringing)})
+                        updating->{
+                            BackHandler{updating=false}
+                            UpdateScreen(update,BuildConfig.VERSION_NAME,!Preferences.wifi(this@MainActivity),UpdateActions(
+                                close={updating=false},check={Updates.check(this@MainActivity)},update={Updates.update(this@MainActivity,it)},
+                                cancel={Updates.cancel()},install={Updates.install(this@MainActivity)},
+                                allow={runCatching{startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:$packageName")))}}))
+                        }
                         settings->{
                             BackHandler{settings=false}
                             var wifi by remember{mutableStateOf(Preferences.quality(this@MainActivity,true))}
@@ -143,11 +172,11 @@ class MainActivity:ComponentActivity(){
                             SettingsScreen(account.username,account.devices,wifi,mobile,roomPassword.isNotEmpty(),account.busy,account.message,{account.message=""},{settings=false},
                                 onSignOut={account.signOut()},onRemoveDevice={account.removeDevice(it)},
                                 onQuality={onWifi,q->Preferences.setQuality(this@MainActivity,onWifi,q);if(onWifi)wifi=q else mobile=q},
-                                onForgetRoom={SecretStore.clear(this@MainActivity);roomPassword=""}){UpdatePanel()}
+                                onForgetRoom={SecretStore.clear(this@MainActivity);roomPassword=""}){UpdateRow(update,BuildConfig.VERSION_NAME,openUpdate)}
                         }
                         signedOut->SignInScreen(account.busy,notice,onSubmit={name,password,create->account.signIn(name,password,create){}},onModeChange=dismiss,onLink={sheet=Sheet.LINK},onSettings={settings=true})
                         else->HomeScreen(account.username,account.people,if(sheet==Sheet.ADD)"" else notice,account.busy,dismiss,onSettings={settings=true},onLink={sheet=Sheet.LINK},
-                            onAdd={account.clearSearch();sheet=Sheet.ADD},onCall={person,video->account.call(person,video){start(it)}},
+                            onAdd={account.clearSearch();sheet=Sheet.ADD},onCall={person,video->account.call(person,video){start(it)}},update={UpdateBanner(update,openUpdate)},
                             onRespond={person,accept->account.respond(person,accept)},onOpen={selected=it;sheet=Sheet.CONTACT})
                     }
                 }
