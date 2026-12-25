@@ -1,4 +1,8 @@
-# CaraTiempo v0.2.1 — account/contact preview
+# CaraTiempo v0.3.0
+
+New in v0.3.0: redesigned phone app (light and dark follow the phone setting). Calls, accounts, the website and the Wear OS app are unchanged. The private room is now called "Create link" on the main screen; devices and sign out moved to Settings. The font is Plus Jakarta Sans (SIL Open Font License 1.1).
+
+## Earlier: v0.2.1 account/contact preview
 
 Hotfix: return to Contacts automatically after a contact call ends, refresh the foreground browser inbox every five seconds, and accept eight-character account passwords. Existing accounts, passwords and Cloudflare secrets are preserved.
 
