@@ -1,9 +1,11 @@
-# CaraTiempo Wear — 0.1.1 preview
+# CaraTiempo Wear — 0.2.0 preview
+
+New in 0.2.0: the redesigned look shared with the phone app; a full-screen incoming call with Join and Decline while the app is open (checked every 8 seconds, only on screen); touch-bezel scrolling; a dimmed call screen when the wrist goes down; and a quick-call tile with the first three contacts. The 0.1.2 microphone test is kept, restyled as a watch list (`MicTestView` in `WatchUi.kt`; recording and playback stay in `MicTest.kt`). The call engine is unchanged. The icon files under `app/src/main/java/androidx` are copied unchanged from Google's Material Icons (Apache License 2.0). The notes below describe the call engine.
 
 A standalone, outgoing-first native Wear OS app with its own package ID (`com.caratiempo.wear`) and independent Gradle project. Uses the same deployed account and signaling API as the phone. No phone UI, backend or Cloudflare changes.
 
 - Sign in with the existing CaraTiempo account. The encrypted Android Keystore-backed session is registered as a separate Wear device. Contacts are loaded from the server; add contacts on the phone.
-- Tap a contact to place an audio-only call; use Refresh to look for incoming voice calls while the watch app is open. No incoming push alerts, idle background service, periodic idle polling, camera, video encoders/decoders, or raw PCM transmission.
+- Tap a contact to place an audio-only call. No incoming push alerts, idle background service, periodic idle polling, camera, video encoders/decoders, or raw PCM transmission.
 - During a call: mute, speaker/headset selection, hang up, active-call status, and periodic RTT. Native WebRTC mono Opus, a 32 kbps cap with DTX/FEC preferred, regular signaling lease pings, and microphone foreground service. The display may sleep normally. Android requires an ongoing foreground-service notification, not an incoming call alert.
 - Pair Bluetooth headphones directly with the watch. Android's communication audio routing selects the matching microphone automatically when a compatible headset is available. Split headphone output/watch microphone is deliberately not implemented.
 - Bluetooth-only Watch7 needs an internet route via Wi-Fi or the phone's network proxy. Direct media can be attempted, but ICE/NAT and watch networking determine whether a connection succeeds; TURN is required for some networks. Test Wi-Fi and phone Bluetooth relay separately.

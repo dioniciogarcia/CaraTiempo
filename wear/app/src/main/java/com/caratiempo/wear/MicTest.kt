@@ -16,16 +16,8 @@ import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -166,9 +158,8 @@ private suspend fun playback(context:Context,route:Int,clip:Clip,onOutput:suspen
     val audio=remember{context.getSystemService(AudioManager::class.java)}
     var routes by remember{mutableStateOf(TestRouting(audio).choices())}
     var selected by remember{mutableIntStateOf(-1)}
-    var expanded by remember{mutableStateOf(false)}
     var phase by remember{mutableStateOf("Ready")}
-    var status by remember{mutableStateOf("Press Record and speak normally.")}
+    var status by remember{mutableStateOf("Tap Record and speak normally.")}
     var input by remember{mutableStateOf("Not tested")}
     var output by remember{mutableStateOf("Not tested")}
     var level by remember{mutableFloatStateOf(0f)}
@@ -179,7 +170,7 @@ private suspend fun playback(context:Context,route:Int,clip:Clip,onOutput:suspen
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){_->
         routes=TestRouting(audio).choices()
         status=if(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)
-            "Permission granted. Press Record to test." else "Microphone permission is required."
+            "Tap Record to start." else "Microphone permission is required."
     }
     fun close(){
         if(closing)return
@@ -203,12 +194,12 @@ private suspend fun playback(context:Context,route:Int,clip:Clip,onOutput:suspen
         val missing=needed.filter{context.checkSelfPermission(it)!=PackageManager.PERMISSION_GRANTED}
         if(missing.isNotEmpty()&&context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){permission.launch(missing.toTypedArray());return}
         // Bluetooth permission may be denied; the built-in mic must still be testable.
-        clip=null;level=0f;input="Detecting…";output="Not tested";phase="Recording";status="Speak now — recording up to 5 seconds."
+        clip=null;level=0f;input="Detecting…";output="Not tested";phase="Recording";status="Speak now. Recording for 5 seconds."
         job=scope.launch{
             try{
                 val sample=capture(context,selected){v,route->withContext(Dispatchers.Main){level=v;input=route}}
                 clip=sample;input=sample.input;level=sample.peak
-                status=if(sample.peak>=0.25f)"Signal detected. Play back to confirm clarity." else "Very low or no signal. Check the microphone and route."
+                status=if(sample.peak>=0.25f)"It works. Play it to hear how you sound." else "Very quiet or no sound. Try again or pick another microphone."
             }catch(e:CancellationException){throw e}
             catch(e:Exception){status=e.message?:"Microphone test failed";input="Unavailable"}
             finally{phase="Ready"}
@@ -217,36 +208,19 @@ private suspend fun playback(context:Context,route:Int,clip:Clip,onOutput:suspen
     fun play(){
         val sample=clip?:return
         if(busy||closing||Calls.state.value.active)return
-        phase="Playing";status="Playing your local sample."
+        phase="Playing";status="Playing your recording."
         job=scope.launch{
             try{
                 playback(context,selected,sample){name->withContext(Dispatchers.Main){output=name}}
-                status="Playback finished. Did you hear your voice clearly?"
+                status="Done. Did you hear yourself clearly?"
             }catch(e:CancellationException){throw e}catch(e:Exception){status=e.message?:"Playback failed"}
             finally{phase="Ready"}
         }
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(22.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)){
-        Text("Microphone test",style=MaterialTheme.typography.titleLarge,textAlign=TextAlign.Center)
-        Text(status,style=MaterialTheme.typography.bodyMedium,textAlign=TextAlign.Center)
-        LinearProgressIndicator(progress={level},modifier=Modifier.fillMaxWidth().height(8.dp))
-        Text("Microphone: $input",style=MaterialTheme.typography.bodySmall,textAlign=TextAlign.Center)
-        if(output!="Not tested")Text("Output: $output",style=MaterialTheme.typography.bodySmall,textAlign=TextAlign.Center)
-        Box{
-            OutlinedButton(enabled=!busy&&!closing,onClick={routes=TestRouting(audio).choices();expanded=true}){
-                Text(routes.firstOrNull{it.id==selected}?.name?:"Automatic")
-            }
-            DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}){
-                routes.forEach{route->DropdownMenuItem(text={Text(route.name)},onClick={selected=route.id;expanded=false;clip=null;level=0f;input="Not tested";output="Not tested";status="Press Record and speak normally."})}
-            }
-        }
-        if(Build.VERSION.SDK_INT>=31&&context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED){
-            TextButton(enabled=!busy,onClick={permission.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))}){Text("Allow Bluetooth routes")}
-        }
-        Button(onClick=::record,enabled=!busy&&!closing,modifier=Modifier.fillMaxWidth()){Text("Record 5 sec")}
-        OutlinedButton(onClick=::play,enabled=clip!=null&&!busy&&!closing,modifier=Modifier.fillMaxWidth()){Text("Play recording")}
-        if(busy)TextButton(onClick={job?.cancel();status="Test cancelled.";clip=null;level=0f}){Text("Stop")}
-        TextButton(onClick=::close,enabled=!closing,modifier=Modifier.fillMaxWidth()){Text("Back")}
-        Text("Private · temporary audio only",style=MaterialTheme.typography.bodySmall,textAlign=TextAlign.Center)
-    }
+    val details=listOfNotNull(input.takeIf{it!="Not tested"}?.let{"Microphone: $it"},output.takeIf{it!="Not tested"}?.let{"Sound: $it"}).joinToString("\n")
+    MicTestView(status,level,details,routes.map{it.id to it.name},selected,phase=="Recording",phase=="Playing",clip!=null,
+        Build.VERSION.SDK_INT>=31&&context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED,
+        ::record,::play,{job?.cancel();status="Test stopped.";clip=null;level=0f},
+        {id->selected=id;clip=null;level=0f;input="Not tested";output="Not tested";status="Tap Record and speak normally."},
+        {permission.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))})
 }
