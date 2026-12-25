@@ -33,13 +33,21 @@ jobs:
       - name: Backend regression tests
         working-directory: backend
         run: |
-          for test in accounts account-call signaling room-leases invites media pcm output; do node tests/$test.mjs || exit 1; done
+          for test in accounts account-call signaling room-leases invites media pcm output av-sync push; do node tests/$test.mjs || exit 1; done
+      - name: Install browser regression test dependencies
+        working-directory: backend
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Browser-to-browser media regression
+        working-directory: backend
+        run: node tests/av-browser.mjs
       - name: Package website
-        run: cd backend && zip -qr ../CaraTiempo-Website-v0.2.1.zip . -x '.gitignore'
+        run: cd backend && zip -qr ../CaraTiempo-Website-v0.5.1.zip . -x '.gitignore' 'node_modules/*' 'package-lock.json'
       - uses: actions/upload-artifact@v4
         with:
-          name: CaraTiempo-Website-v0.2.1
-          path: CaraTiempo-Website-v0.2.1.zip
+          name: CaraTiempo-Website-v0.5.1
+          path: CaraTiempo-Website-v0.5.1.zip
       - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease :app:lintDebug
       - name: Check signing configuration
         id: signing
@@ -86,7 +94,7 @@ jobs:
             fi
             [[ $(jq -er .versionCode CaraTiempo-signing.json) -gt $(jq -er .versionCode "$tmp/CaraTiempo-signing.json") ]] || { echo "Version code must increase."; exit 1; }
           fi
-          gh release create "$TAG" "$APK" CaraTiempo-signing.json --target "$GITHUB_SHA" --title "CaraTiempo $TAG" --notes "Signed Android release. Check for updates in Settings." --latest
+          gh release create "$TAG" "$APK" CaraTiempo-signing.json CaraTiempo-Website-v0.5.1.zip --target "$GITHUB_SHA" --title "CaraTiempo $TAG" --notes "Signed Android release. Check for updates in Settings." --latest
       - uses: actions/upload-artifact@v4
         if: steps.signing.outputs.configured == 'true'
         with:

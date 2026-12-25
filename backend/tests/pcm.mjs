@@ -60,3 +60,19 @@ unstable.connectedAt=performance.now()-6000;unstable.lastRx=unstable.lastTx=perf
 unstable.stats={played:100,starved:0};unstable.tick(true);
 for(let i=1;i<=3;i++){unstable.stats={played:100+i*80,starved:i*25};unstable.tick(true)}
 assert.equal(unstable.mode,'opus');assert.ok(unstable.failed);
+
+// Video activates Opus on both endpoints and the lock survives a new ICE pair.
+const v1=makeRaw('pcm'),v2=makeRaw('pcm');
+const videoChannels=[];let videoData;
+const va={addEventListener:(name,fn)=>videoData=fn};
+const vo={createDataChannel:label=>{const x=new Channel(label),y=new Channel(label);x.other=y;y.other=x;videoChannels.push(x,y);videoData({channel:y});return x}};
+v2.engine.bind(va,false);v1.engine.bind(vo,true);
+videoChannels.forEach(c=>c.readyState='open');videoChannels.forEach(c=>c.onopen?.());
+await new Promise(r=>setTimeout(r,0));assert.ok(v1.engine.started&&v2.engine.started);
+v1.engine.forceOpus();await new Promise(r=>setTimeout(r,0));
+assert.ok(v1.engine.videoLocked&&v2.engine.videoLocked);
+assert.equal(v1.modes.at(-1),'opusVideo');assert.equal(v2.modes.at(-1),'opusVideo');
+v1.engine.resetPair();v2.engine.resetPair();
+assert.ok(v1.engine.videoLocked&&v2.engine.videoLocked);
+v1.engine.maybeStart();assert.equal(v1.engine.started,false);
+console.log('Video Opus lock and reconnect tests passed.');

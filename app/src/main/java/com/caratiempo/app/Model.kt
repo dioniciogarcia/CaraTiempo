@@ -31,7 +31,7 @@ data class CallState(val active:Boolean=false,val status:String="Ready to call",
     val started:Long=0,val muted:Boolean=false,val camera:Boolean=false,val remoteCamera:Boolean=false,val cameraFront:Boolean=true,val switchingCamera:Boolean=false,
     val route:String="Speaker",val routes:List<Pair<Int,String>> = emptyList(),val local:VideoTrack?=null,
     val remote:VideoTrack?=null,val invite:String?=null,val shareId:Long=0,val metrics:String="",
-    val quality:String="",val contact:Contact=Contact("private","Private Room"),val canInvite:Boolean=false)
+    val avSync:String="",val quality:String="",val contact:Contact=Contact("private","Private Room"),val canInvite:Boolean=false)
 object Calls {
     val state=MutableStateFlow(CallState())
     var engine:CallEngine?=null

@@ -1,5 +1,6 @@
 import {createAccountCallLifecycle} from './account-call.js?v=51';
-import {RawAudio} from './pcm.js?v=31';
+import {RawAudio} from './pcm.js?v=91';
+import {attachRemoteTrack,remotePlayout,configureReceiverBuffer,estimateSync} from './av-sync.js?v=91';
 import {VIDEO_PROFILES,opusSDP,preferCodec,capSender,cameraConstraints,bitrateDelta,tuneCamera,speakerMicId} from './media.js?v=31';
 import {outputOptions,setOutput} from './output.js';
 const $=id=>document.getElementById(id);
@@ -28,7 +29,7 @@ try{
 }catch{}
 
 let lang=read('lang',navigator.language?.startsWith('es')?'es':'en');if(!strings[lang])lang='en';
-strings.en.inviteHint=accountCall?'Contact call · Opus audio':'Private invitation · No password needed · Opus audio';strings.es.inviteHint=accountCall?'Llamada de contacto · Audio Opus':'Invitación privada · Sin contraseña · Audio Opus';
+strings.en.inviteHint=accountCall?'Contact call':'Private invitation · No password needed';strings.es.inviteHint=accountCall?'Llamada de contacto':'Invitación privada · Sin contraseña';
 strings.en.inviteInvalid='This invitation has expired or is already used. Ask for a new link.';strings.es.inviteInvalid='La invitación venció o ya fue utilizada. Solicita otro enlace.';
 strings.en.accountInvalid='Call unavailable or account expired. Return to Contacts.';strings.es.accountInvalid='Llamada no disponible. Regresa a Contactos.';
 if(accountCall){strings.en.room='Contact call';strings.es.room='Llamada de contacto';strings.en.join='Join';strings.es.join='Entrar';strings.en.leave='End';strings.es.leave='Finalizar';}
@@ -42,11 +43,13 @@ if(accountCall){
  strings.en.connectingMsg='Connecting…';strings.es.connectingMsg='Conectando…';
  strings.en.idleMsg=strings.en[callContext?.video?'videoCall':'voiceCall'];strings.es.idleMsg=strings.es[callContext?.video?'videoCall':'voiceCall'];
 }
+Object.assign(strings.en,{opusVideo:'Opus · synchronized video audio',pcmPreferred:'Uncompressed PCM (voice only)',pcmHint:'PCM is available for voice-only calls when both devices support it. Video uses Opus.',avSync:'A/V sync estimate',audioAhead:'Audio ahead',videoAhead:'Video ahead',inSync:'Near sync',syncUnsupported:'Not reported'});
+Object.assign(strings.es,{opusVideo:'Opus · audio sincronizado con video',pcmPreferred:'PCM sin comprimir (solo voz)',pcmHint:'PCM está disponible para llamadas de voz cuando ambos dispositivos lo admiten. El video usa Opus.',avSync:'Estimación de sincronía A/V',audioAhead:'Audio adelantado',videoAhead:'Video adelantado',inSync:'Casi sincronizado',syncUnsupported:'No disponible'});
 const t=k=>strings[lang][k]||k;
 let state='idle',message='idleMsg',route='unknownRoute',grade='',wakeMsg='',relayAvailable=false;
 let active=false,joining=false,ws=null,pc=null,stream=null,pair=null,servers=[],config=null,pass='',muted=false,started=0,connected=false;
 let restartPending=false;
-let raw=null,audioMode='opus',opusRemote=null,videoTrack=null,remoteVideoTrack=null,receivedVideoTrack=null,remoteCameraOn=null,videoTransceiver=null,videoBusy=false,videoNote='',previewHidden=false,facing='user',mediaEpoch=0;
+let raw=null,audioMode='opus',opusRemote=null,pcmRemote=null,videoLocked=false,videoTrack=null,remoteVideoTrack=null,receivedVideoTrack=null,remoteCameraOn=null,videoTransceiver=null,videoBusy=false,videoNote='',previewHidden=false,facing='user',mediaEpoch=0;
 let lastMedia={},rawLast=null,cameraUsed=false;
 let retryTimer,dropTimer,joinTimer,pingAt=0,lastPong=0,attempt=0,restarts=0,queued=[],chain=Promise.resolve(),wakeLock=null,wakeBusy=false,statsBusy=false;
 let measures={min:Infinity,max:0,sum:0,n:0},lastIn=null;
@@ -55,13 +58,18 @@ for(const id of configIds){const v=read(id==='preset'?'preset3':id==='buffer'?'b
 const remembered=(invite||accountCall)?'':read('password','');if(typeof remembered==='string'&&remembered){$('password').value=remembered;$('remember').checked=true}
 if(invite||accountCall){
  $('passwordFields').hidden=true;$('password').required=false;$('resetJoin').hidden=true;
- $('inviteHint').hidden=false;$('engine').value='opus';
+ $('inviteHint').hidden=false;
 }
 $('remember').onchange=()=>{if(!$('remember').checked)save('password',null)};
 $('theme').value=window.ctTheme.get();
 $('theme').onchange=()=>window.ctTheme.set($('theme').value);
 let savedOutput=read('output',''),outputs=[],outputId='',outputStatus='',outputBusy=false,micSpeaker='',micStatus='',speakerMicStatus='';
-const canRoute=()=>typeof $('remote').setSinkId==='function';
+const canRoute=()=>typeof $('remote').setSinkId==='function'&&typeof $('remoteVideo').setSinkId==='function';
+async function routeOutput(id){
+ const a=await setOutput($('remote'),id);if(!a.ok)return a;
+ const v=await setOutput($('remoteVideo'),id);if(!v.ok){await setOutput($('remote'),outputId);return v}
+ return a
+}
 function renderOutput(){
  const selected=outputs.find(x=>x.id===outputId);
  $('outputSummary').textContent=canRoute()?(selected?.label|| (outputId?t('outputUnknown'):t('systemOutput'))):t('outputSystem');
@@ -74,7 +82,7 @@ function renderOutput(){
 function renderMedia(){
  const pcmActive=audioMode==='pcm';
  $('engineBadge').textContent=pcmActive?t('pcm'):'Opus';
- $('engineNote').textContent=['pcmUnavailable','pcmFailed','pcmNegotiating','pcmUnstable'].includes(audioMode)?t(audioMode):'';
+ $('engineNote').textContent=['pcmUnavailable','pcmFailed','pcmNegotiating','pcmUnstable','opusVideo'].includes(audioMode)?t(audioMode):'';
  $('audioFormat').textContent=pcmActive&&raw?.peerFormat?'48 kHz · '+raw.peerFormat.depth+'-bit · '+(raw.peerFormat.channels===2?t('stereo').split(' (')[0]:t('mono')):'';
  $('camera').textContent=t(videoTrack?'cameraOff':'cameraOn');$('camera').setAttribute('aria-pressed',String(!!videoTrack));
  $('camera').disabled=videoBusy||(!connected&&!videoTrack);$('flip').hidden=!videoTrack;$('flip').disabled=videoBusy;
@@ -97,11 +105,25 @@ function syncView(){
  $('cameraPrompt').hidden=!(accountCall&&callContext?.video&&connected&&!videoTrack&&!videoBusy&&!cameraUsed);
  $('orbLetter').textContent=accountCall&&callContext?callContext.name.charAt(0).toUpperCase():'';
 }
+function syncRemotePlayout(){
+ const mode=remotePlayout({opus:opusRemote,pcm:pcmRemote,video:!!remoteVideoTrack,mode:audioMode});
+ const audio=$('remote'),video=$('remoteVideo');
+ const playing=mode.video?video:audio,other=mode.video?audio:video;
+ // Keep only one audible element. In video mode, audio and picture share the same stream.
+ other.muted=true;if(other.srcObject){other.pause();other.srcObject=null}
+ playing.muted=false;
+ if(playing.srcObject!==mode.stream){playing.srcObject=mode.stream;if(mode.stream)playRemote()}
+}
 function switchAudio(mode,media){
- audioMode=mode;
- const next=mode==='pcm'?media:opusRemote;
- if(next&&$('remote').srcObject!==next){$('remote').srcObject=next;playRemote()}
- renderMedia()
+ audioMode=mode;pcmRemote=mode==='pcm'?media:null;
+ if(mode==='opusVideo'){videoLocked=true;configureReceiverBuffer(pc,true,config?.opusBuffer)}
+ syncRemotePlayout();renderMedia()
+}
+function lockVideoAudio(){
+ videoLocked=true;
+ configureReceiverBuffer(pc,true,config?.opusBuffer);
+ raw?.forceOpus();
+ if(audioMode!=='opusVideo')switchAudio('opusVideo',null);
 }
 function render(){
  document.documentElement.lang=lang;
@@ -138,17 +160,17 @@ async function refreshOutputs(){
  const select=$('outputDevice');const first=document.createElement('option');first.value='';first.dataset.t='systemOutput';first.textContent=t('systemOutput');select.replaceChildren(first);
  outputs.forEach((o,i)=>{const opt=document.createElement('option');opt.value=o.id;opt.textContent=o.label||(t('outputUnknown')+' '+(i+1));select.append(opt)});
  if(outputId&&!outputs.some(o=>o.id===outputId)){
-  const result=await setOutput($('remote'),'');if(result.ok){outputId=result.id;outputStatus='outputGone'}else outputStatus='outputFailed';
+  const result=await routeOutput('');if(result.ok){outputId=result.id;outputStatus='outputGone'}else outputStatus='outputFailed';
  }
  // Use the speakers chosen last time, once, if they are connected.
- if(savedOutput&&!outputId){const id=savedOutput;if(outputs.some(o=>o.id===id)){savedOutput='';const result=await setOutput($('remote'),id);if(result.ok)outputId=result.id}}
+ if(savedOutput&&!outputId){const id=savedOutput;if(outputs.some(o=>o.id===id)){savedOutput='';const result=await routeOutput(id);if(result.ok)outputId=result.id}}
  select.value=outputId;renderOutput()
  }catch{renderOutput()}
 }
 async function chooseOutput(id){
  if(outputBusy)return;outputBusy=true;renderOutput();
  try{
- const result=await setOutput($('remote'),id);
+ const result=await routeOutput(id);
  if(result.ok){outputId=result.id;savedOutput='';save('output',outputId);outputStatus='outputSelected';await refreshOutputs()}else outputStatus=result.reason==='unsupported'?'outputUnsupported':'outputFailed';
  }finally{outputBusy=false;$('outputDevice').value=outputId;renderOutput()}
 }
@@ -158,7 +180,7 @@ $('speaker').onclick=()=>{const speaker=outputs.find(x=>x.speaker);if(speaker)ch
 $('pickOutput').onclick=async()=>{
  if(outputBusy||!canRoute()||typeof navigator.mediaDevices?.selectAudioOutput!=='function')return;
  outputBusy=true;renderOutput();
- try{const device=await navigator.mediaDevices.selectAudioOutput();const result=await setOutput($('remote'),device.deviceId);if(result.ok){outputId=result.id;outputStatus='outputSelected';await refreshOutputs()}else outputStatus='outputFailed'}catch{outputStatus='outputFailed'}finally{outputBusy=false;renderOutput()}
+ try{const device=await navigator.mediaDevices.selectAudioOutput();const result=await routeOutput(device.deviceId);if(result.ok){outputId=result.id;savedOutput='';save('output',outputId);outputStatus='outputSelected';await refreshOutputs()}else outputStatus='outputFailed'}catch{outputStatus='outputFailed'}finally{outputBusy=false;renderOutput()}
 };
 $('speakerMic').onclick=()=>{if(micSpeaker){$('device').value=micSpeaker;save('device',micSpeaker);speakerMicStatus='speakerMicSelected';renderOutput()}};
 $('discoverMics').onclick=async()=>{let temp;try{temp=await navigator.mediaDevices.getUserMedia({audio:true,video:false});await enumerate();micStatus='micFound'}catch{micStatus='micPermission'}finally{temp?.getTracks().forEach(x=>x.stop());renderOutput()}};
@@ -211,6 +233,7 @@ async function openCamera(flip=false){
   track=capture.getVideoTracks()[0];if(!track)throw Error('camera');
   if(epoch!==mediaEpoch||!active||!videoTransceiver||!connected){track.stop();return}
   try{track.contentHint='motion'}catch{}
+  lockVideoAudio();
   await videoSender().replaceTrack(track);
   if(epoch!==mediaEpoch||!active){track.stop();return}
   videoTrack=track;previewHidden=false;sendCamera(true);
@@ -225,8 +248,8 @@ async function openCamera(flip=false){
 $('camera').onclick=()=>{cameraUsed=true;openCamera()};$('cameraPrompt').onclick=()=>$('camera').click();$('flip').onclick=()=>openCamera(true);
 $('preview').onclick=()=>{previewHidden=!previewHidden;renderMedia()};
 $('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else if($('remoteVideo').webkitEnterFullscreen&&remoteVideoTrack)$('remoteVideo').webkitEnterFullscreen();else throw Error()}catch{videoNote='fullscreenUnavailable';renderMedia()}};
-function resetStats(){measures={min:Infinity,max:0,sum:0,n:0};lastIn=null;lastMedia={};rawLast=null;for(const id of ['rtt','jitter','loss','min','avg','max','audioBuffer','audioRateActual','videoTx','videoRx','bufferTargetActual','pcmHealthActual','cameraActual','qualityReason','encoderActual','availableRateActual'])$(id).textContent='—';route='unknownRoute';grade='';$('remoteLevel').style.width='0%';$('localLevel').style.width='0%';$('orb').classList.remove('speaking')}
-function closePeer(){raw?.resetPair();audioMode='opus';opusRemote=null;remoteVideoTrack=null;receivedVideoTrack=null;remoteCameraOn=null;videoTransceiver=null;$('remoteVideo').srcObject=null;renderMedia();restartPending=false;clearTimeout(dropTimer);const p=pc;pc=null;pair=null;queued=[];connected=false;if(p){p.onconnectionstatechange=null;p.oniceconnectionstatechange=null;p.close()}$('remote').srcObject=null;$('enableAudio').hidden=true;resetStats()}
+function resetStats(){measures={min:Infinity,max:0,sum:0,n:0};lastIn=null;lastMedia={};rawLast=null;for(const id of ['rtt','jitter','loss','min','avg','max','audioBuffer','audioRateActual','videoTx','videoRx','bufferTargetActual','pcmHealthActual','cameraActual','qualityReason','encoderActual','availableRateActual','avSyncActual'])$(id).textContent='—';route='unknownRoute';grade='';$('remoteLevel').style.width='0%';$('localLevel').style.width='0%';$('orb').classList.remove('speaking')}
+function closePeer(){raw?.resetPair();audioMode=videoLocked?'opusVideo':'opus';opusRemote=null;pcmRemote=null;remoteVideoTrack=null;receivedVideoTrack=null;remoteCameraOn=null;videoTransceiver=null;$('remoteVideo').srcObject=null;renderMedia();restartPending=false;clearTimeout(dropTimer);const p=pc;pc=null;pair=null;queued=[];connected=false;if(p){p.onconnectionstatechange=null;p.oniceconnectionstatechange=null;p.close()}$('remote').srcObject=null;$('enableAudio').hidden=true;resetStats()}
 // Contact calls are one-shot rooms, unlike the reusable password room.
 async function checkAccountRoom(){
  if(accountCall&&!(await callLifecycle.available()))leave('callEnded');
@@ -238,12 +261,12 @@ function leave(msg='left',navigate=true){
   callLifecycle.finishWithoutSocket();
  }
  active=false;joining=false;resetOnJoin=false;clearTimeout(retryTimer);clearTimeout(joinTimer);clearTimeout(dropTimer);const socket=ws;if(socket?.readyState===1)try{socket.send(JSON.stringify({type:'leave'}))}catch{}ws=null;socket?.close();
- stopCamera();raw?.close();raw=null;closePeer();videoNote='';renderMedia();stream?.getTracks().forEach(track=>track.stop());stream=null;pass='';started=0;attempt=0;restarts=0;muted=false;
+ stopCamera();raw?.close();raw=null;videoLocked=false;closePeer();videoNote='';renderMedia();stream?.getTracks().forEach(track=>track.stop());stream=null;pass='';started=0;attempt=0;restarts=0;muted=false;
  $('duration').textContent='00:00';$('setup').hidden=false;$('call').hidden=true;$('join').disabled=false;$('config').disabled=false;
  updateWake();setState('idle',msg);
  if(navigate&&accountCall)callLifecycle.returnToContacts(msg);
 }
-async function playRemote(){try{await $('remote').play();$('enableAudio').hidden=true}catch{$('enableAudio').hidden=false}}
+async function playRemote(){const element=remoteVideoTrack&&audioMode!=='pcm'?$('remoteVideo'):$('remote');if(!element.srcObject)return;try{await element.play();$('enableAudio').hidden=true}catch{$('enableAudio').hidden=false}}
 $('enableAudio').onclick=playRemote;
 function requestRestart(){
  if(!active||!pair||restartPending)return;
@@ -257,26 +280,26 @@ async function makePeer(m){
  const ice=m.direct?servers.map(s=>({...s,urls:[s.urls].flat().filter(u=>typeof u==='string'&&u.startsWith('stun:'))})).filter(s=>s.urls.length):servers;
  const p=pc=new RTCPeerConnection({iceServers:ice,iceTransportPolicy:config.mode==='relay'?'relay':'all'});
  const currentPair=pair;const isCurrent=()=>active&&pc===p&&pair===currentPair;
+ opusRemote=new MediaStream();
  stream.getAudioTracks().forEach(track=>p.addTrack(track,stream));
  for(const tr of p.getTransceivers())preferCodec(tr,'audio','opus');
  // Add the video m-line from the offerer. Answerer enables sending after the offer.
  if(m.offer){
-  videoTransceiver=p.addTransceiver('video',{direction:'sendrecv'});
+  videoTransceiver=p.addTransceiver('video',{direction:'sendrecv',streams:[stream]});
   preferCodec(videoTransceiver,'video',config.videoCodec);
   if(videoTrack)try{await videoTransceiver.sender.replaceTrack(videoTrack)}catch{}
  }
- try{raw?.bind(p,m.offer)}catch{switchAudio('pcmUnavailable',null)}
+ try{raw?.bind(p,m.offer)}catch{switchAudio(videoLocked?'opusVideo':'pcmUnavailable',null)}
  if(!isCurrent())return;
  p.onicecandidate=e=>{if(isCurrent()&&e.candidate)send({type:'ice',pair:currentPair,candidate:e.candidate.toJSON()})};
  p.ontrack=e=>{
   if(!isCurrent())return;
   if(e.track.kind==='audio'){
-   opusRemote=new MediaStream([e.track]);if(raw?.mode!=='pcm'){$('remote').srcObject=opusRemote;playRemote()}
-   try{if('jitterBufferTarget'in e.receiver)e.receiver.jitterBufferTarget=config.opusBuffer==='auto'?null:Number(config.opusBuffer)}catch{}
+   attachRemoteTrack(opusRemote,e.track);configureReceiverBuffer(p,videoLocked,config.opusBuffer);syncRemotePlayout();
   }else if(e.track.kind==='video'){
-   const track=e.track;receivedVideoTrack=track;
-   const show=()=>{if(!isCurrent()||remoteCameraOn===false)return;remoteVideoTrack=track;$('remoteVideo').srcObject=new MediaStream([track]);$('remoteVideo').play().catch(()=>{});renderMedia()};
-   const hide=()=>{if(!isCurrent()||remoteVideoTrack!==track)return;remoteVideoTrack=null;$('remoteVideo').srcObject=null;renderMedia()};
+   const track=e.track;receivedVideoTrack=track;attachRemoteTrack(opusRemote,track);
+   const show=()=>{if(!isCurrent()||remoteCameraOn===false)return;lockVideoAudio();remoteVideoTrack=track;syncRemotePlayout();renderMedia()};
+   const hide=()=>{if(!isCurrent()||remoteVideoTrack!==track)return;remoteVideoTrack=null;syncRemotePlayout();renderMedia()};
    track.addEventListener('unmute',show);track.addEventListener('mute',hide);track.addEventListener('ended',hide);
    if(!track.muted)show()
   }
@@ -293,7 +316,7 @@ async function makePeer(m){
  if(m.offer){await setLocalPreferred(p,await p.createOffer());if(isCurrent())send({type:'offer',pair:currentPair,sdp:p.localDescription})}
 }
 async function setLocalPreferred(p,desc){try{await p.setLocalDescription(opusSDP(desc,opusOptions()))}catch{await p.setLocalDescription(desc)}}
-function opusOptions(){return {bitrate:config.opusRate,stereo:config.channels===2,lowLatency:config.preset==='latency'}}
+function opusOptions(){return {bitrate:config.opusRate,stereo:config.channels===2,lowLatency:!videoLocked&&config.preset==='latency'}}
 async function handle(m){
  if(m.type==='error'){if(['invite','inviteEnded'].includes(m.code)){try{sessionStorage.removeItem('vr.invite')}catch{}invite='';$('passwordFields').hidden=false;$('password').required=true;$('inviteHint').hidden=true;}leave(({password:'passwordError',full:'full',rate:'rate',relay:'relayError',conflict:'conflict',replaced:'replaced',expired:'expired',invite:'inviteInvalid',inviteEnded:'inviteInvalid',account:'accountInvalid',ended:'callEnded',deviceBusy:'deviceBusy'})[m.code]||'joinError');return}
  if(m.type==='pong'){lastPong=Date.now();return}
@@ -308,14 +331,14 @@ async function handle(m){
  const p=pc;if(!p||pair!==m.pair)return;
  if(m.type==='media'&&typeof m.camera==='boolean'){
   remoteCameraOn=m.camera;
-  if(!m.camera){remoteVideoTrack=null;$('remoteVideo').srcObject=null}
-  else if(receivedVideoTrack&&!receivedVideoTrack.muted){remoteVideoTrack=receivedVideoTrack;$('remoteVideo').srcObject=new MediaStream([receivedVideoTrack]);$('remoteVideo').play().catch(()=>{})}
-  renderMedia();return
+  if(!m.camera){remoteVideoTrack=null}
+  else{lockVideoAudio();if(receivedVideoTrack&&!receivedVideoTrack.muted)remoteVideoTrack=receivedVideoTrack}
+  syncRemotePlayout();renderMedia();return
  }
  if(m.type==='offer'){
   await p.setRemoteDescription(m.sdp);if(p!==pc)return;
   videoTransceiver=p.getTransceivers().find(tr=>tr.receiver.track.kind==='video'&&tr.mid!==null)||null;
-  if(videoTransceiver){videoTransceiver.direction='sendrecv';preferCodec(videoTransceiver,'video',config.videoCodec);if(videoTrack)try{await videoTransceiver.sender.replaceTrack(videoTrack)}catch{}}
+  if(videoTransceiver){videoTransceiver.direction='sendrecv';try{videoTransceiver.sender.setStreams(stream)}catch{};preferCodec(videoTransceiver,'video',config.videoCodec);if(videoTrack)try{await videoTransceiver.sender.replaceTrack(videoTrack)}catch{}}
   for(const c of queued)await p.addIceCandidate(c);queued=[];await setLocalPreferred(p,await p.createAnswer());if(p===pc)send({type:'answer',pair,sdp:p.localDescription})
  }
  if(m.type==='answer'){await p.setRemoteDescription(m.sdp);if(p!==pc)return;if(videoTransceiver&&(!videoTransceiver.currentDirection||videoTransceiver.currentDirection==='inactive'||videoTransceiver.currentDirection==='recvonly')){stopCamera();videoTransceiver=null}for(const c of queued)await p.addIceCandidate(c);queued=[]}
@@ -343,9 +366,9 @@ $('setup').onsubmit=async e=>{
  e.preventDefault();if(active||joining||(!invite&&!accountCall&&!$('password').value))return;
  resetOnJoin=e.submitter===$('resetJoin');if(resetOnJoin&&!window.confirm(t('resetConfirm'))){resetOnJoin=false;return}
  joining=true;$('join').disabled=true;pass=$('password').value;
- config={mode:$('mode').value,preset:$('preset').value,device:$('device').value,echo:$('echo').checked,noise:$('noise').checked,gain:$('gain').checked,engine:(invite||accountCall)?'opus':$('engine').value,depth:Number($('depth').value),channels:Number($('channels').value),buffer:Number($('buffer').value),opusBuffer:$('opusBuffer').value,videoProfile:$('videoProfile').value,videoCodec:$('videoCodec').value,videoPriority:$('videoPriority').value};
+ config={mode:$('mode').value,preset:$('preset').value,device:$('device').value,echo:$('echo').checked,noise:$('noise').checked,gain:$('gain').checked,engine:callContext?.video?'opus':$('engine').value,depth:Number($('depth').value),channels:Number($('channels').value),buffer:Number($('buffer').value),opusBuffer:$('opusBuffer').value,videoProfile:$('videoProfile').value,videoCodec:$('videoCodec').value,videoPriority:$('videoPriority').value};
  config.opusRate=({balanced:40000,latency:48000,quality:128000,ultra:256000,max:510000})[config.preset]||256000;
- raw=new RawAudio({onMode:switchAudio});raw.begin(config);
+ raw=new RawAudio({onMode:switchAudio});raw.begin(config);videoLocked=!!callContext?.video;if(videoLocked)raw.forceOpus();
  setState('connecting','micStarting');
  const audio={echoCancellation:config.echo,noiseSuppression:config.noise,autoGainControl:config.gain,channelCount:{ideal:config.channels},sampleRate:{ideal:48000}};
  if(config.device)audio.deviceId={exact:config.device};if(config.preset==='latency')audio.latency={ideal:.01};
@@ -432,6 +455,8 @@ setInterval(async()=>{
   $('bufferTargetActual').textContent=ms(targetAvg)+' / '+ms(minAvg);$('pcmHealthActual').textContent=raw?.stats?raw.stats.starved+' / '+raw.stats.late:'—';
   $('audioRateActual').textContent=mediaRate('audio',inbound,inbound?.bytesReceived,r);
  }
+ const delta=remoteVideoTrack&&audioMode!=='pcm'?estimateSync(inbound,videoIn):null;
+ $('avSyncActual').textContent=delta===null?t('syncUnsupported'):Math.abs(delta)<30?t('inSync')+' · '+Math.abs(delta)+' ms':t(delta>0?'audioAhead':'videoAhead')+' '+Math.abs(delta)+' ms';
  $('videoTx').textContent=describeVideo('tx',videoOut,videoOut?.bytesSent,r);
  $('videoRx').textContent=describeVideo('rx',videoIn,videoIn?.bytesReceived,r);
  let capture,caps;try{capture=videoTrack?.getSettings?.();caps=videoTrack?.getCapabilities?.()}catch{}

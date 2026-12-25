@@ -2,7 +2,7 @@ import {RATE,packetInfo} from './pcm-format.js?v=31';
 const CONTROL='vr3-control',RAW='vr3-pcm',PROTOCOL=4;
 export class RawAudio {
  constructor({onMode,onStats}){
-  this.onMode=onMode;this.onStats=onStats;this.context=null;this.available=false;this.pairGeneration=0;this.mode='opus';this.trackStream=null;
+  this.onMode=onMode;this.onStats=onStats;this.context=null;this.available=false;this.pairGeneration=0;this.mode='opus';this.trackStream=null;this.videoLocked=false;
  }
  // Must be created from the join click before awaiting permission.
  begin(config){
@@ -49,10 +49,10 @@ export class RawAudio {
   // The offerer creates both channels, the answerer receives them.
   if(offer){attach(p.createDataChannel(CONTROL));attach(p.createDataChannel(RAW,{ordered:false,maxPacketLifeTime:80}))}
   else p.addEventListener('datachannel',e=>attach(e.channel));
-  this.onMode(this.config.engine==='pcm'?'pcmNegotiating':'opus',null);
+  this.onMode(this.videoLocked?'opusVideo':this.config.engine==='pcm'?'pcmNegotiating':'opus',null);
  }
  hello(){
-  this.sendControl({type:'hello',protocol:PROTOCOL,pcm:this.config.engine==='pcm'&&this.available&&this.context?.state==='running',channels:this.config.channels,depth:this.config.depth});
+  this.sendControl({type:'hello',protocol:PROTOCOL,pcm:!this.videoLocked&&this.config.engine==='pcm'&&this.available&&this.context?.state==='running',channels:this.config.channels,depth:this.config.depth});
   this.maybeStart()
  }
  sendControl(msg){try{if(this.control?.readyState==='open')this.control.send(JSON.stringify(msg))}catch{}}
@@ -62,12 +62,13 @@ export class RawAudio {
   if(m?.type==='hello'){
    this.peerHello=true;this.peerPCM=m.protocol===PROTOCOL&&m.pcm===true&&[1,2].includes(m.channels)&&[16,24].includes(m.depth);
    if(this.peerPCM)this.peerFormat={channels:m.channels,depth:m.depth};
+   if(this.videoLocked){this.forceOpus(false);return}
    if(!this.peerPCM||this.config.engine!=='pcm'||!this.available){this.fallback('pcmUnavailable');return}
    this.maybeStart();
-  }else if(m?.type==='fallback')this.fallback('pcmFailed',false);
+  }else if(m?.type==='fallback'){if(m.reason==='video')this.forceOpus(false);else this.fallback('pcmFailed',false)};
  }
  maybeStart(){
-  if(this.started||this.failed||!this.peerPCM||!this.available||this.context?.state!=='running'||this.control?.readyState!=='open'||this.raw?.readyState!=='open')return;
+  if(this.videoLocked||this.started||this.failed||!this.peerPCM||!this.available||this.context?.state!=='running'||this.control?.readyState!=='open'||this.raw?.readyState!=='open')return;
   this.started=true;this.lastRx=performance.now();this.lastTx=performance.now();this.node.port.postMessage({type:'start'});
  }
  fromWorklet(m){
@@ -87,7 +88,7 @@ export class RawAudio {
  }
  mute(value){this.node?.port.postMessage({type:'mute',value})}
  tick(connected){
-  if(!connected||this.config.engine!=='pcm'||this.failed)return;
+  if(!connected||this.videoLocked||this.config.engine!=='pcm'||this.failed)return;
   const now=performance.now();
   if(!this.connectedAt)this.connectedAt=now;
   if(this.started&&(this.context?.state!=='running'||now-this.lastRx>3500||now-this.lastTx>3500)){this.fallback('pcmFailed');return}
@@ -103,11 +104,18 @@ export class RawAudio {
    this.lastHealth={played,starved,drops};
   }
  }
+ // A call that has carried video remains on RTP Opus, including after reconnect.
+ forceOpus(notify=true){
+  if(this.videoLocked)return;
+  this.videoLocked=true;
+  if(this.failed){this.onMode('opusVideo',null);return}
+  this.fallback('opusVideo',notify);
+ }
  fallback(reason,notify=true){
   if(this.failed)return;
   this.failed=true;this.started=false;this.mode='opus';this.node?.port.postMessage({type:'stop'});
-  if(notify)this.sendControl({type:'fallback'});
-  this.onMode(this.config?.engine==='pcm'?reason:'opus',null);
+  if(notify)this.sendControl({type:'fallback',...(reason==='opusVideo'?{reason:'video'}:{})});
+  this.onMode(this.videoLocked?'opusVideo':this.config?.engine==='pcm'?reason:'opus',null);
  }
  resetPair(){
   this.pairGeneration++;for(const ch of [this.control,this.raw])if(ch){ch.onopen=ch.onclose=ch.onerror=ch.onmessage=null;try{ch.close()}catch{}}

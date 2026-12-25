@@ -30,6 +30,8 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
     private val queued=mutableListOf<IceCandidate>()
     private var videoSender:RtpSender?=null
     private var audioSender:RtpSender?=null
+    // Both RTP senders must share an MSID for WebRTC lip-sync grouping.
+    private val mediaStreamIds=listOf("room")
     private var capturer:CameraVideoCapturer?=null
     private var helper:SurfaceTextureHelper?=null
     private var videoSource:VideoSource?=null
@@ -59,6 +61,7 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
                 cap()
             }
             refreshRoutes()
+            val statsEpoch=epoch
             pc?.getStats { report ->
                 val all=report.statsMap.values
                 val selected=all.firstOrNull{it.type=="transport"}?.members?.get("selectedCandidatePairId") as? String
@@ -70,7 +73,10 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
                 val video=all.firstOrNull{it.type=="outbound-rtp"&&(it.members["kind"]=="video"||it.members["mediaType"]=="video")}
                 val fps=video?.members?.get("framesPerSecond")
                 val w=video?.members?.get("frameWidth");val h=video?.members?.get("frameHeight")
-                main.post{if(!stopped)Calls.update{it.copy(metrics=if(rtt==null) "" else "$path · RTT ${(rtt*1000).toInt()} ms"+if(fps!=null&&w!=null&&h!=null)" · ${w}×${h} · $fps FPS" else "")}}
+                val audioIn=all.firstOrNull{it.type=="inbound-rtp"&&(it.members["kind"]=="audio"||it.members["mediaType"]=="audio")}
+                val videoIn=all.firstOrNull{it.type=="inbound-rtp"&&(it.members["kind"]=="video"||it.members["mediaType"]=="video")}
+                val sync=avSyncEstimate(audioIn?.members?.get("estimatedPlayoutTimestamp"),videoIn?.members?.get("estimatedPlayoutTimestamp"))
+                main.post{if(!stopped&&epoch==statsEpoch)Calls.update{it.copy(metrics=if(rtt==null) "" else "$path · RTT ${(rtt*1000).toInt()} ms"+if(fps!=null&&w!=null&&h!=null)" · ${w}×${h} · $fps FPS" else "",avSync=if(it.remoteCamera)avSyncLabel(sync) else "")}}
             }
             main.postDelayed(this,2000)
         }
@@ -172,7 +178,7 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
                     override fun onSetSuccess(){main.post{
                         if(stopped||epoch!=current)return@post
                         remoteSet=true;queued.forEach{p.addIceCandidate(it)};queued.clear()
-                        if(offer){videoSender=p.transceivers.firstOrNull{it.receiver.track()?.kind()=="video"}?.let{tr->tr.setDirection(RtpTransceiver.RtpTransceiverDirection.SEND_RECV);tr.sender};videoSender?.setTrack(videoTrack,false);createSdp(false)}
+                        if(offer){videoSender=p.transceivers.firstOrNull{it.receiver.track()?.kind()=="video"}?.let{tr->tr.setDirection(RtpTransceiver.RtpTransceiverDirection.SEND_RECV);tr.sender};videoSender?.setStreams(mediaStreamIds);videoSender?.setTrack(videoTrack,false);createSdp(false)}
                         cap()
                     }}
                     override fun onSetFailure(error:String){main.post{if(epoch==current)fail("Media negotiation failed")}}
@@ -213,9 +219,10 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
             override fun onTrack(transceiver:RtpTransceiver){val t=transceiver.receiver.track();if(t is VideoTrack)main.post{if(epoch==current)Calls.update{it.copy(remote=t)}}}
         })?:run{fail("Could not initialize WebRTC");return}
         pc=p
-        audioSender=p.addTrack(audioTrack,listOf("room"))
+        audioSender=p.addTrack(audioTrack,mediaStreamIds)
         if(offer){
             videoSender=p.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO,RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV)).sender
+            videoSender?.setStreams(mediaStreamIds)
             videoSender?.setTrack(videoTrack,false)
             createSdp(true)
         }
@@ -301,7 +308,7 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
         videoTrack?.dispose();videoTrack=null;videoSource?.dispose();videoSource=null;helper?.dispose();helper=null
     }
     private fun closePeer(){
-        epoch++;Calls.update{it.copy(remote=null,remoteCamera=false,connected=false,metrics="")}
+        epoch++;Calls.update{it.copy(remote=null,remoteCamera=false,connected=false,metrics="",avSync="")}
         pc?.close();pc?.dispose();pc=null;pair=null;videoSender=null;audioSender=null;remoteSet=false;queued.clear()
     }
     private fun fail(message:String){stop(message);ended()}

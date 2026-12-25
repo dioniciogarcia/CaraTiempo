@@ -1,4 +1,9 @@
-# CaraTiempo backend + browser v0.5.0
+# CaraTiempo backend + browser v0.5.1
+
+Audio/video update: shared sending stream IDs and combined Opus/video playback. Video calls use Opus and adaptive WebRTC buffering; voice-only calls may negotiate PCM when both devices support it. Once either camera is enabled, Opus stays active until the room is left. The optional A/V estimate uses receiver playout timestamps where supported. Native Android currently uses Opus for all calls. Update both phone and website for the best interoperability.
+
+
+## v0.5.0
 
 New in v0.5.0: a PC layout for windows at least 1000 px wide and 501 px tall. `desk.css` + `desk.js` hold the sidebar, the chosen contact, the incoming-call card and the settings sections; `call-desk.css` holds the call toolbar and side panel (call page from 640 px wide). Smaller windows and phones keep the previous layout, so check both when editing. Strings ending in `PC` replace the phone text on a PC. The chosen speakers are remembered (`vr2.output`). Server, signaling and media code are unchanged.
 
