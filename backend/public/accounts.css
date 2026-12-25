@@ -1,1 +1,23 @@
-:root{color-scheme:dark}.account-card{padding:22px;border-radius:24px;background:#18231f;border:1px solid #304039;display:grid;gap:14px}.account-card[hidden]{display:none}.account-card h1{font-size:28px;line-height:1.2;margin:0}.account-card form{display:grid;gap:10px}.account-card label{margin:0}.account-row,.account-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.account-row>*:first-child,.account-top>*:first-child{flex:1;min-width:0}.account-row input{width:100%}.account-card button.compact,.account-card .account-row button{width:auto;min-height:40px;padding:9px 12px}.account-card .contact{padding:12px 0;border-top:1px solid #34483f;display:grid;gap:8px}.account-card .contact h3{margin:0;font-size:17px;overflow-wrap:anywhere}.room-link{color:#a2e9d5;font-size:14px}.account-card details{padding:12px;border:1px solid #34483f;border-radius:14px}.account-card details summary{cursor:pointer;margin-bottom:10px}.account-card h2{font-size:19px;margin:12px 0}.account-card p{margin:0}
+:root{color-scheme:dark;--bg:#0c1416;--panel:#152125;--surface:#1d2c30;--line:#2a3b3f;--accent:#9ae5cf;--accenttext:#0c2822;--text:#f0f6f5;--muted:#a0b3b2}
+.contacts-page{display:block;padding:max(22px,env(safe-area-inset-top)) 18px max(24px,env(safe-area-inset-bottom));background:var(--bg)}
+.account-shell{width:min(100%,480px);margin:0 auto}
+.account-header{gap:14px;margin:4px 0 30px}.account-header .brand{color:var(--text);text-decoration:none;font-size:21px}
+.room-link{display:inline-flex;align-items:center;min-height:44px;padding:8px 11px;border:1px solid var(--line);border-radius:13px;text-decoration:none;color:var(--accent);font-size:13px;white-space:nowrap}
+.account-card{padding:20px;border-radius:22px;background:var(--panel);border:1px solid var(--line);display:grid;gap:14px}
+[hidden]{display:none!important}.account-card h1,.account-top h1{font-size:32px;letter-spacing:-1.1px;line-height:1.15;margin:0}.account-card h2,.contact-list h2,.incoming h2{font-size:17px;margin:0 0 4px}
+.account-card p,.account-top p{margin:0}.login-intro{display:grid;gap:8px}.login-intro p{color:var(--muted);font-size:14px}.login-card{margin-top:18px}
+.account-card form{display:grid;gap:10px}.account-card label{margin:0}.account-card input{font-size:16px;min-height:48px}
+.account-row,.account-top{display:flex;gap:10px;align-items:center}.account-row>*:first-child,.account-top>*:first-child{flex:1;min-width:0}.account-row input{width:100%}
+.account-top{margin-bottom:15px}.account-top p{margin-top:5px;font-size:14px}.account-card button.compact,.account-top button{width:auto;min-height:44px;padding:9px 13px}
+.status-line{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px;margin:0 0 18px}.presence-dot{width:8px;height:8px;background:var(--accent);border-radius:50%}
+.contact-list{display:grid;gap:10px;margin-bottom:18px}.contact-list h2{margin:0 0 2px 3px}
+.contact{padding:14px;border:1px solid var(--line);border-radius:18px;background:var(--panel);display:grid;gap:12px;min-width:0}
+.contact-identity{display:flex;gap:12px;align-items:center;min-width:0}.account-avatar{width:43px;height:43px;flex:0 0 43px;display:grid;place-items:center;border-radius:50%;background:#28504a;color:var(--accent);font-size:20px;font-weight:650}
+.contact-title{min-width:0}.contact h3{font-size:16px;margin:0;overflow-wrap:anywhere}.contact-title p{color:var(--muted);font-size:13px;margin:2px 0 0}
+.contact-actions{display:flex;gap:8px;flex-wrap:wrap}.contact-actions button{flex:1;min-width:80px;min-height:44px;padding:9px 12px;width:auto}.contact-actions .subtle{flex:0 1 auto;min-width:44px;font-size:12px;color:var(--muted);background:transparent;border:1px solid var(--line)}
+.contact-actions .answer{background:var(--accent);color:var(--accenttext)}.contact-actions .decline{color:#ffb8af;background:#412b2c;border:1px solid #754944}
+.incoming{display:grid;gap:10px;margin-bottom:20px;padding:14px;border:1px solid #568d7e;border-radius:22px;background:#1b3933}.incoming h2{color:var(--accent)}.incoming .contact{background:#142c28;border-color:#386052}
+.search-card{margin-bottom:12px}.search-card #results{display:grid;gap:8px}.search-card #results:empty{display:none}
+.devices{margin-bottom:16px}.devices summary{cursor:pointer;font-weight:650;padding:4px 0}.devices:not([open]){display:block}.devices[open] #deviceList{display:grid;gap:8px}
+.notice{margin:0 4px;line-height:1.6}.message{padding:12px 14px;background:#273735;border:1px solid var(--line);border-radius:12px;color:var(--text);font-size:14px;overflow-wrap:anywhere}footer{text-align:center}
+@media(max-width:340px){.contacts-page{padding-inline:12px}.account-header .brand{font-size:18px}.account-card{padding:15px}.contact{padding:12px}}

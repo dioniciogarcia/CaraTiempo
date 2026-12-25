@@ -8,3 +8,6 @@
 #speakerMic,#discoverMics{width:100%;margin-top:8px;font-size:13px}#speakerMicNote{color:var(--muted)}#diagnostics{grid-template-columns:1fr 1fr}
 
 #resetJoin{width:100%;margin-top:9px;color:var(--red)}
+
+html.redirecting-home body{visibility:hidden}
+#cancelAccountCall{margin-top:8px}

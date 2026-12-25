@@ -17,10 +17,11 @@ const accountRoom=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 const accountToken=accountRoom?sessionStorage.getItem('ct.token')||'':'';
 const accountCall=!!accountRoom;
 const callLifecycle=createAccountCallLifecycle({roomId:accountRoom,token:accountToken,navigate:url=>location.replace(url),storeMessage:msg=>{try{sessionStorage.setItem('ct.callResult',msg)}catch{}}});
-if(accountCall&&!accountToken)location.replace('/accounts.html');
+if(accountCall&&!accountToken)location.replace('/accounts');
+let callContext=null;try{const c=JSON.parse(sessionStorage.getItem('ct.callContext'));if(c?.id===accountRoom&&/^[a-zA-Z0-9_]{3,24}$/.test(c.name))callContext=c}catch{}
 try{
  const fromLink=new URLSearchParams(location.hash.slice(1)).get('invite');
- if(!accountCall&&fromLink&&/^[a-f0-9]{64}$/.test(fromLink)){invite=fromLink;sessionStorage.setItem('vr.invite',invite);history.replaceState(null,'',location.pathname+location.search)}
+ if(!accountCall&&fromLink&&/^[a-f0-9]{64}$/.test(fromLink)){invite=fromLink;sessionStorage.setItem('vr.invite',invite);const url=new URL(location.href);url.searchParams.set('room','1');url.hash='';history.replaceState(null,'',url.pathname+url.search)}
  else invite=accountCall?'':sessionStorage.getItem('vr.invite')||'';
 }catch{}
 
@@ -28,6 +29,7 @@ let lang=read('lang',navigator.language?.startsWith('es')?'es':'en');if(!strings
 strings.en.inviteHint=accountCall?'Contact call · Opus audio':'Private invitation · No password needed · Opus audio';strings.es.inviteHint=accountCall?'Llamada de contacto · Audio Opus':'Invitación privada · Sin contraseña · Audio Opus';
 strings.en.inviteInvalid='This invitation has expired or is already used. Ask for a new link.';strings.es.inviteInvalid='La invitación venció o ya fue utilizada. Solicita otro enlace.';
 strings.en.accountInvalid='Call unavailable or account expired. Return to Contacts.';strings.es.accountInvalid='Llamada no disponible. Regresa a Contactos.';
+if(accountCall){strings.en.room='Contact call';strings.es.room='Llamada de contacto';strings.en.join='Join call';strings.es.join='Entrar a la llamada';strings.en.leave='End call';strings.es.leave='Finalizar llamada';}
 strings.en.callEnded='Call ended.';strings.es.callEnded='Llamada finalizada.';
 strings.en.deviceBusy='Already in this call on another device.';strings.es.deviceBusy='Ya estás en esta llamada en otro dispositivo.';
 const t=k=>strings[lang][k]||k;
@@ -83,6 +85,7 @@ function switchAudio(mode,media){
 function render(){
  document.documentElement.lang=lang;
  for(const e of document.querySelectorAll('[data-t]'))e.textContent=t(e.dataset.t);
+ if(accountCall){$('callHeading').textContent=callContext?'@'+callContext.name:t('room');$('cancelAccountCall').hidden=active||joining;$('cancelAccountCall').textContent=lang==='es'?'Cancelar llamada':'Cancel call';if(callContext?.video)$('inviteHint').textContent=lang==='es'?'Llamada de video · Activa la cámara al conectar':'Video call · Turn on camera after connecting';}
  $('language').textContent=lang==='en'?'ES':'EN';
  $('state').textContent=t(state);$('dot').dataset.state=state;
  $('status').textContent=t(message);$('resetJoin').hidden=!!invite||accountCall||active||joining||message!=='full';$('localStatus').textContent=t(muted?'micOff':'micOn');
@@ -332,6 +335,7 @@ $('setup').onsubmit=async e=>{
  setState('connecting','connectingMsg');enumerate();refreshOutputs();updateWake();connect()
 };
 $('leave').onclick=()=>leave();
+$('cancelAccountCall').onclick=()=>leave();
 $('mute').onclick=()=>{muted=!muted;stream?.getAudioTracks().forEach(x=>x.enabled=!muted);raw?.mute(muted);render()};
 function ms(v){return Number.isFinite(v)?Math.round(v*1000)+' ms':'—'}
 function mediaRate(key,stat,bytes,report){
