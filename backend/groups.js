@@ -3,8 +3,9 @@ const LIMIT=4,RING=90_000,LIFE=12*60*60*1000,LEASE=65_000;
 const uuid=x=>typeof x==='string'&&/^[0-9a-f-]{36}$/i.test(x);
 const ok=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 const bad=(error,status=400)=>ok({error},status);
+const HERE=['invited','accepted','joined'];
 export class Groups{
- constructor(a){this.a=a;for(const q of [
+ constructor(a){this.a=a;this.changed=new Set();for(const q of [
   'CREATE TABLE IF NOT EXISTS group_calls (id TEXT PRIMARY KEY, creator TEXT NOT NULL, video INTEGER NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL)',
   'CREATE TABLE IF NOT EXISTS group_members (room TEXT NOT NULL, user_id TEXT NOT NULL, inviter TEXT NOT NULL, status TEXT NOT NULL, device TEXT NOT NULL DEFAULT \'\', invited INTEGER NOT NULL, joined INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,user_id))',
   'CREATE INDEX IF NOT EXISTS group_member_user ON group_members(user_id,status)',
@@ -16,18 +17,26 @@ export class Groups{
  member(room,user){return this.a.row('SELECT * FROM group_members WHERE room=? AND user_id=?',room,user)}
  members(room){return this.a.rows('SELECT * FROM group_members WHERE room=? ORDER BY invited,user_id',room)}
  person(id){const u=this.a.row('SELECT id,username FROM users WHERE id=?',id);return u?{...u,displayName:this.a.profile(id)}:null}
+ // People who declined, missed or left no longer take one of the four places, and can be invited again.
+ here(room){return this.members(room).filter(m=>HERE.includes(m.status))}
+ roster(room){return this.members(room).map(m=>({...this.person(m.user_id),status:m.status,origin:m.inviter===m.user_id}))}
+ // Tells the people in the call, once per change, who was invited, declined or did not answer.
+ tell(room){
+  if(this.changed.has(room))return;this.changed.add(room);
+  queueMicrotask(()=>{this.changed.delete(room);this.a.background(this.a.room(room,'roster',{members:this.roster(room)},'group:'))});
+ }
  supported(s){return ['android','web'].includes(s.platform)}
  enable(s){if(this.supported(s))this.a.run('INSERT OR IGNORE INTO group_devices VALUES(?,?)',s.user_id,s.device_id)}
  enabled(user,device){return !!this.a.row('SELECT 1 FROM group_devices WHERE user_id=? AND device=?',user,device)}
  record(r,m,status,now){
   const other=this.members(r.id).find(x=>x.user_id!==m.user_id);
   if(!other)return;
-  this.a.run('INSERT OR IGNORE INTO history VALUES(?,?,?,?,?,?,?,?,?)',m.user_id,r.id,other.user_id,m.user_id===r.creator?1:0,r.video,status,m.invited,m.joined,now);
+  this.a.run('INSERT INTO history VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,call_id) DO UPDATE SET status=excluded.status,connected=excluded.connected,ended=excluded.ended',m.user_id,r.id,other.user_id,m.user_id===r.creator?1:0,r.video,status,m.invited,m.joined,now);
   this.a.run('DELETE FROM history WHERE user_id=? AND created<(SELECT created FROM history WHERE user_id=? ORDER BY created DESC,call_id DESC LIMIT 1 OFFSET 2000)',m.user_id,m.user_id);this.a.bump(m.user_id);
  }
  leave(r,m,status,now=Date.now()){
-  if(!m||!['invited','accepted','joined'].includes(m.status))return;
-  this.a.run('UPDATE group_members SET status=? WHERE room=? AND user_id=?',status,r.id,m.user_id);
+  if(!m||!HERE.includes(m.status))return;
+  this.tell(r.id);this.a.run('UPDATE group_members SET status=? WHERE room=? AND user_id=?',status,r.id,m.user_id);
   this.a.run('DELETE FROM group_handoffs WHERE room=? AND user_id=?',r.id,m.user_id);
   this.record(r,m,m.joined?'completed':status==='left'?'cancelled':status,now);
   if(status==='missed'){
@@ -65,18 +74,48 @@ export class Groups{
   // Send only to devices which have advertised group support. Wear/TV and old phones are excluded.
   for(const sub of a.fcmSubscribers(user).filter(x=>this.enabled(user,x.device_id)))a.background(a.notifyFcm(user,payload,60,sub.device_id));
  }
- async add(r,inviter,ids){
-  const members=this.members(r.id);
-  if(!Array.isArray(ids)||!ids.length||ids.length>3||new Set(ids).size!==ids.length||ids.some(id=>!uuid(id)||id===inviter||this.a.relationship(inviter,id)?.status!=='accepted'||members.some(m=>m.user_id===id)))return bad('Choose accepted contacts who are not already in this group',403);
-  if(members.length+ids.length>LIMIT)return bad('Group limit is four people',409);
+ // Why these people cannot join the ones already there, or null. `people` is asked again after waiting.
+ async unfit(people,inviter,ids){
+  if(!Array.isArray(ids)||!ids.length||ids.length>3||new Set(ids).size!==ids.length||ids.some(id=>!uuid(id)||id===inviter||this.a.relationship(inviter,id)?.status!=='accepted'||people().includes(id)))return bad('Choose accepted contacts who are not already in this group',403);
+  if(people().length+ids.length>LIMIT)return bad('Group limit is four people',409);
   if(ids.some(id=>this.busy(id)))return bad('A contact is already in a group call',409);
   for(const id of ids){if((await this.a.current(id,inviter)).busy)return bad('A contact is on another call',409)}
   // Recheck after awaiting the one-to-one room lookup.
-  const latest=this.members(r.id);
-  if(this.room(r.id)?.expires<=Date.now()||latest.length+ids.length>LIMIT||ids.some(id=>this.busy(id)||latest.some(m=>m.user_id===id)||this.a.relationship(inviter,id)?.status!=='accepted'))return bad('Group unavailable or full',409);
+  if(people().length+ids.length>LIMIT||ids.some(id=>this.busy(id)||people().includes(id)||this.a.relationship(inviter,id)?.status!=='accepted'))return bad('Group unavailable or full',409);
+  return null;
+ }
+ async invite(r,inviter,ids){
   const now=Date.now();
-  for(const id of ids){this.a.run("INSERT INTO group_members(room,user_id,inviter,status,invited) VALUES(?,?,?,'invited',?)",r.id,id,inviter,now);this.ring(r,id,inviter)}
-  await this.a.schedule();return ok({id:r.id,group:true});
+  for(const id of ids){this.a.run("INSERT INTO group_members(room,user_id,inviter,status,invited) VALUES(?,?,?,'invited',?) ON CONFLICT(room,user_id) DO UPDATE SET inviter=excluded.inviter,status='invited',device='',invited=excluded.invited",r.id,id,inviter,now);this.ring(r,id,inviter)}
+  this.tell(r.id);await this.a.schedule();return ok({id:r.id,group:true});
+ }
+ async add(r,inviter,ids){
+  const problem=await this.unfit(()=>this.here(r.id).map(m=>m.user_id),inviter,ids);if(problem)return problem;
+  if(this.room(r.id)?.expires<=Date.now())return bad('Group unavailable or full',409);
+  return this.invite(r,inviter,ids);
+ }
+ // Two people already talking become a group with the same call id, so their devices keep the connection
+ // they have. The clock keeps running from when they first heard each other.
+ async promote({room,userId,ids,video}){
+  const now=Date.now(),call=()=>this.a.row('SELECT * FROM calls WHERE id=? AND accepted=1 AND ended=0 AND expires>?',room,Date.now());
+  const c=uuid(room)&&call();if(!c||![c.caller,c.callee].includes(userId)||this.room(room))return bad('This call has ended.',410);
+  const seats=()=>[c.caller,c.callee].map(user=>this.a.row('SELECT d.user_id,d.device,s.platform FROM call_devices d JOIN sessions s ON s.user_id=d.user_id AND s.device_id=d.device WHERE d.room=? AND d.user_id=?',room,user));
+  if(seats().some(x=>!x||!this.supported(x)))return bad('Watches and TVs can only do one-to-one calls.',409);
+  if(!this.a.state(room).connected)return bad('Wait until the call is connected.',409);
+  if(!this.a.rate('calls:'+userId,30,3600000))return bad('Call limit reached',429);
+  const problem=await this.unfit(()=>[c.caller,c.callee],userId,ids);if(problem)return problem;
+  const here=seats(),started=this.a.state(room).connected;
+  if(!call()||this.room(room)||here.some(x=>!x||!this.supported(x)))return bad('This call has ended.',410);
+  // From here to the invitations nothing waits, so the call is never in both places or in neither.
+  this.a.run('INSERT INTO group_calls VALUES(?,?,?,?,?)',room,c.caller,video===true?1:0,c.created,c.expires);
+  for(const x of here){
+   this.a.run("INSERT INTO group_members(room,user_id,inviter,status,device,invited,joined,seen) VALUES(?,?,?,'joined',?,?,?,?)",room,x.user_id,x.user_id,x.device,c.created,started,now);
+   this.a.run('INSERT OR IGNORE INTO group_devices VALUES(?,?)',x.user_id,x.device);
+  }
+  this.a.run('UPDATE calls SET ended=1 WHERE id=?',room);
+  for(const [table,key] of [['call_devices','room'],['call_handoffs','room'],['push_jobs','id'],['history','call_id']])this.a.run('DELETE FROM '+table+' WHERE '+key+'=?',room);
+  await this.invite(this.room(room),userId,ids);
+  return ok({id:room,video:video===true,people:Object.fromEntries(here.map(x=>[x.user_id,this.person(x.user_id)]))});
  }
  async route(path,method,body,s,req){
   if(!this.supported(s))return bad('Group calls are only available on phones and the website',403);
@@ -118,7 +157,7 @@ export class Groups{
     if(this.busy(user)||(await this.a.current(user,m.inviter)).busy)return bad('You are already on another call',409);
     const latest=this.member(id,user);if(latest.status!=='invited')return bad('Call already answered',409);
     this.a.run("UPDATE group_members SET status='accepted',device=?,seen=? WHERE room=? AND user_id=?",s.device_id,now,id,user);
-    this.a.background(this.a.notifyFcm(user,{type:'cancel',id,reason:'answered'},120,'',s.device_id));await this.a.schedule();
+    this.tell(id);this.a.background(this.a.notifyFcm(user,{type:'cancel',id,reason:'answered'},120,'',s.device_id));await this.a.schedule();
    }
    return ok({id,group:true,video:!!r.video});
   }
@@ -128,11 +167,14 @@ export class Groups{
   }
   const reserved=this.a.row('SELECT 1 FROM group_handoffs WHERE room=? AND user_id=? AND device=? AND expires>?',id,user,s.device_id,now);
   if(!['accepted','joined'].includes(m.status)||r.expires<=now||m.device!==s.device_id&&!(reserved&&path==='/api/groups/info'))return bad('Call unavailable',403);
-  if(path==='/api/groups/info'&&method==='GET')return ok({id,video:!!r.video,mine:user,members:this.members(id).map(x=>({...this.person(x.user_id),status:x.status}))});
+  if(path==='/api/groups/info'&&method==='GET')return ok({id,video:!!r.video,mine:user,members:this.roster(id)});
   if(path==='/api/groups/invite'&&method==='POST'){if(m.status!=='joined')return bad('Join the call first',409);return this.add(r,user,body.ids)}
   return bad('Not found',404);
  }
  async internal(path,body){
+  // These two come from the private call's own room, which already checked who is asking.
+  if(path==='promote')return this.promote(body);
+  if(path==='depart'){const r=this.room(body.room);if(r){this.leave(r,this.member(r.id,body.userId),'left');this.sweep();await this.a.schedule()}return ok({ok:true})}
   this.sweep();const s=await this.a.auth(body.token),r=this.room(body.room);
   if(!s||!r||!this.supported(s)||s.device_id!==body.deviceId||r.expires<=Date.now())return bad('Unauthorized',403);
   let m=this.member(r.id,s.user_id);if(!m||!['accepted','joined'].includes(m.status))return bad('Call unavailable',403);
@@ -147,7 +189,7 @@ export class Groups{
   if(path==='leave'){this.leave(r,m,'left',now);this.sweep();await this.a.schedule();return ok({ok:true})}
   if(path==='connected'&&!m.joined)this.a.run('UPDATE group_members SET joined=? WHERE room=? AND user_id=?',now,r.id,s.user_id);
   this.a.run("UPDATE group_members SET status='joined',seen=? WHERE room=? AND user_id=?",now,r.id,s.user_id);
-  await this.a.schedule();return ok({userId:s.user_id,deviceId:s.device_id,...this.person(s.user_id),video:!!r.video,transferred});
+  await this.a.schedule();return ok({userId:s.user_id,deviceId:s.device_id,...this.person(s.user_id),video:!!r.video,transferred,...(path==='join'?{members:this.roster(r.id)}:{})});
  }
  missed(user){return this.a.row('SELECT COUNT(*) AS n FROM group_missed WHERE user_id=?',user).n}
  clearMissed(user,id){if(id)this.a.run('DELETE FROM group_missed WHERE user_id=? AND room=?',user,id);else this.a.run('DELETE FROM group_missed WHERE user_id=?',user)}

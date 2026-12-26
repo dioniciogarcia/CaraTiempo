@@ -34,6 +34,9 @@ export class Room {
       const reason=(await req.json().catch(()=>({}))).reason;
       this.accountEnded=true;await this.ctx.storage?.put('ended',true);for(const p of this.occupied())this.evict(p,'ended',reason);return new Response('OK');
     }
+    if(new URL(req.url).pathname==='/internal/roster'&&req.method==='POST'){
+      new GroupSignal(this.ctx,this.env).roster((await req.json()).members);return new Response('OK');
+    }
     if(new URL(req.url).pathname==='/internal/live'&&req.method==='POST'){
       const now=Date.now();
       return Response.json({users:[...new Set(this.occupied().map(p=>p.deserializeAttachment()).filter(a=>a.principal&&now-a.lastSeen<=LEASE_MS).map(a=>a.principal))]});
@@ -59,15 +62,18 @@ export class Room {
   peers(){return this.all().filter(s=>s.deserializeAttachment()?.state==='ready')}
   send(s,m){try{s.send(JSON.stringify(m))}catch{}}
   reject(s,code){this.send(s,{type:'error',code});this.detach(s);try{s.close(1008,code)}catch{}}
-  detach(s){
-    const a=s.deserializeAttachment();
+  // `hold` is for a connection that dropped or is being replaced by the same device. When both apps can
+  // resume, the other side keeps the pair and its media: 'away' instead of 'left'.
+  detach(s,hold=false,quiet=false){
+    const a=s.deserializeAttachment(),held=p=>hold&&a?.v===2&&p.deserializeAttachment()?.v===2;
     // Release the seat synchronously, before close delivery or an async operation.
     try{s.serializeAttachment({state:'closed'})}catch{}
     if(a?.inviteHash){
-      for(const p of this.occupied(s))if(p.deserializeAttachment()?.guestOf===a.inviteHash)this.evict(p,'inviteEnded');
+      for(const p of this.occupied(s))if(p.deserializeAttachment()?.guestOf===a.inviteHash&&!held(p))this.evict(p,'inviteEnded');
     }
     if(a?.state==='ready'&&a.pair){
       for(const p of this.peers())if(p!==s&&p.deserializeAttachment()?.pair===a.pair){
+        if(held(p)){if(!quiet)this.send(p,{type:'away',pair:a.pair});continue}
         p.serializeAttachment({...p.deserializeAttachment(),pair:null});this.send(p,{type:'left',pair:a.pair});
       }
     }
@@ -79,8 +85,8 @@ export class Room {
     this.reported=true;
     try{if(await this.ctx.storage?.get('connected'))return;await this.account('connected',room);await this.ctx.storage?.put('connected',true)}catch{this.reported=false}
   }
-  evict(s,code,reason){
-    this.send(s,typeof reason==='string'?{type:'error',code,reason}:{type:'error',code});this.detach(s);
+  evict(s,code,reason,hold=false){
+    this.send(s,typeof reason==='string'?{type:'error',code,reason}:{type:'error',code});this.detach(s,hold,hold);
     try{s.close(code==='replaced'?4001:4002,code)}catch{}
   }
   async ice(mode){
@@ -134,10 +140,11 @@ export class Room {
         if(this.failed.size<2048||f)this.failed.set(a.ip,{count:(f?.count||0)+1,until:now+60000});
         return this.reject(s,'password');
       }
+      const v=m.v===2?2:1,groups=v===2&&m.groups===true,resume=v===2?deviceIdOf(m.pair):null;
       if(!a.roomId&&passwordOK&&m.reset===true)for(const p of this.occupied(s))this.evict(p,'replaced');
       if(deviceId)for(const p of this.occupied(s)){
         const old=p.deserializeAttachment();
-        if(old.deviceId===deviceId&&(a.roomId?old.principal===principal:(passwordOK?!old.guestOf:old.guestOf===guestOf)))this.evict(p,'replaced');
+        if(old.deviceId===deviceId&&(a.roomId?old.principal===principal:(passwordOK?!old.guestOf:old.guestOf===guestOf)))this.evict(p,'replaced',undefined,!!resume&&old.pair===resume);
       }
       if(this.occupied(s).length>=2)this.sweepSeats(s);
       if(owner&&owner.deserializeAttachment()?.state!=='ready')return this.reject(s,'invite');
@@ -158,15 +165,19 @@ export class Room {
       const other=this.peers()[0];
       const otherMode=other?.deserializeAttachment()?.mode;
       if((mode==='relay'&&otherMode==='direct')||(mode==='direct'&&otherMode==='relay'))return this.reject(s,'conflict');
-      a={state:'ready',mode,pair:null,deviceId,guestOf,roomId:a.roomId,principal,lastSeen:Date.now()};s.serializeAttachment(a);
+      a={state:'ready',mode,pair:null,want:resume,deviceId,guestOf,roomId:a.roomId,principal,v,groups,lastSeen:Date.now()};s.serializeAttachment(a);
       this.send(s,{type:'joined',iceServers,relay});
       if(other){
-        const direct=mode==='direct'||otherMode==='direct';
-        const pair=crypto.randomUUID();
-        other.serializeAttachment({...other.deserializeAttachment(),pair});
-        s.serializeAttachment({...a,pair});
-        this.send(other,{type:'ready',offer:true,pair,direct});
-        this.send(s,{type:'ready',offer:false,pair,direct});
+        const direct=mode==='direct'||otherMode==='direct',o=other.deserializeAttachment();
+        // Both still hold the same media connection: carry on with it instead of building a new one.
+        const same=!!resume&&o.v===2&&(o.pair||o.want)===resume,pair=same?resume:crypto.randomUUID();
+        const upgrade=!!a.roomId&&groups&&!!o.groups;
+        // Someone who made an invitation and came back still owns it.
+        const owned=!a.roomId&&!guestOf&&o.guestOf?{inviteHash:o.guestOf,inviteExpires:0,inviteSessionUntil:Date.now()+INVITE_SESSION_MS,guestDevice:o.deviceId}:{};
+        other.serializeAttachment({...o,pair,want:null});
+        s.serializeAttachment({...a,...owned,pair,want:null});
+        this.send(other,{type:same?'resumed':'ready',offer:true,pair,direct,upgrade});
+        this.send(s,{type:same?'resumed':'ready',offer:false,pair,direct,upgrade});
       }
       return;
     }
@@ -180,7 +191,14 @@ export class Room {
       s.serializeAttachment({...a,inviteHash:hash,inviteExpires:expires,inviteSessionUntil:Date.now()+INVITE_SESSION_MS,guestDevice:null,lastSeen:Date.now()});
       this.send(s,{type:'invited',token,expires});return;
     }
+    if(m.type==='promote'&&a.roomId){
+      if(this.promoting)return this.send(s,{type:'promoteError',error:'Someone is already being added.'});
+      this.promoting=this.promote(s,a,m).finally(()=>{this.promoting=null});
+      return this.promoting;
+    }
     if(m.type==='leave'){
+      // Hanging up while the call was turning into a group leaves the group too.
+      if(this.promoting){await this.promoting.catch(()=>{});if(this.promoted)await this.account('group/depart',a.roomId,{userId:a.principal}).catch(()=>{});if(s.readyState!==1||s.deserializeAttachment()?.state!=='ready')return}
       this.detach(s);try{s.close(1000,'left')}catch{}
       if(a.roomId){
         this.accountEnded=true;await this.ctx.storage?.put('ended',true);
@@ -197,10 +215,18 @@ export class Room {
     if(m.type==='restart'&&a.pair===m.pair){
       const other=this.peers().find(p=>p!==s&&p.deserializeAttachment()?.pair===a.pair);
       if(!other)return;
+      const o=other.deserializeAttachment();
+      if(m.ice===true&&a.v===2&&o.v===2){
+        // New network paths for the same media connection. If both ask at once, the first one leads.
+        if(Date.now()-(o.restartAt||0)<3000)return;
+        s.serializeAttachment({...a,restartAt:Date.now()});
+        this.send(other,{type:'restart',pair:a.pair,offer:false});this.send(s,{type:'restart',pair:a.pair,offer:true});return;
+      }
       const pair=crypto.randomUUID();
       s.serializeAttachment({...a,pair});other.serializeAttachment({...other.deserializeAttachment(),pair});
       const direct=a.mode==='direct'||other.deserializeAttachment()?.mode==='direct';
-      this.send(s,{type:'ready',offer:true,pair,direct});this.send(other,{type:'ready',offer:false,pair,direct});return;
+      const upgrade=!!a.roomId&&!!a.groups&&!!o.groups;
+      this.send(s,{type:'ready',offer:true,pair,direct,upgrade});this.send(other,{type:'ready',offer:false,pair,direct,upgrade});return;
     }
     if((['offer','answer','ice'].includes(m.type)||(m.type==='media'&&typeof m.camera==='boolean'))&&a.pair&&m.pair===a.pair){
       for(const p of this.peers())if(p!==s&&p.deserializeAttachment()?.pair===a.pair)this.send(p,m);
@@ -208,10 +234,28 @@ export class Room {
       if(m.type==='media'&&a.roomId)await this.connected(a.roomId);
     }
   }
+  // Turns this private call into a group with the same id. Both phones keep the connection they already have.
+  async promote(s,a,m){
+    const fail=error=>this.send(s,{type:'promoteError',error});
+    const other=this.peers().find(p=>p!==s&&p.deserializeAttachment()?.pair===a.pair);
+    if(!a.pair||!other)return fail('Wait until you are both connected.');
+    if(!a.groups||!other.deserializeAttachment().groups)return fail('Both of you need the latest phone app or the website. Watches and TVs can only do one-to-one calls.');
+    let made;
+    try{
+      const r=await this.account('group/promote',a.roomId,{userId:a.principal,ids:m.ids,video:m.video===true});
+      made=await r.json();if(!r.ok)return fail(made.error||'Could not add people. Try again.');
+    }catch{return fail('Could not add people. Try again.')}
+    this.accountEnded=this.promoted=true;await this.ctx.storage?.put('ended',true);
+    for(const p of this.occupied()){
+      const x=p.deserializeAttachment();
+      this.send(p,{type:'promoted',id:a.roomId,video:made.video,pair:a.pair,self:made.people[x.principal],peer:Object.values(made.people).find(u=>u.id!==x.principal),by:a.principal});
+      p.serializeAttachment({state:'closed'});try{p.close(1000,'promoted')}catch{}
+    }
+  }
   async webSocketClose(s){
-    if(s.deserializeAttachment()?.state?.startsWith('group-'))return new GroupSignal(this.ctx,this.env).gone(s);
+    if(s.deserializeAttachment()?.state?.startsWith('group-'))return new GroupSignal(this.ctx,this.env).dropped(s);
     const a=s.deserializeAttachment();
-    this.detach(s);try{s.close()}catch{}
+    this.detach(s,true);try{s.close()}catch{}
     if(a?.roomId&&a.state==='ready'&&!this.accountEnded)await this.account('idle',a.roomId,{empty:!this.occupied(s).length}).catch(()=>{});
   }
   webSocketError(s){return this.webSocketClose(s)}

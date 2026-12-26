@@ -188,9 +188,9 @@ export class Accounts {
     }
     return true;
   }
-  async room(id,path,body){
+  async room(id,path,body,kind='account:'){
     if(!this.env.ROOM)return null;
-    const response=await this.env.ROOM.get(this.env.ROOM.idFromName('account:'+id)).fetch('https://internal/internal/'+path,{method:'POST',body:JSON.stringify(body||{})});
+    const response=await this.env.ROOM.get(this.env.ROOM.idFromName(kind+id)).fetch('https://internal/internal/'+path,{method:'POST',body:JSON.stringify(body||{})});
     return response.ok?response:null;
   }
   async live(id){try{const r=await this.room(id,'live');return r?(await r.json()).users||[]:[]}catch{return []}}
