@@ -24,20 +24,30 @@ object Preferences {
     // Default to WebRTC software AEC. Device processing remains an opt-in fallback.
     fun systemEcho(c:Context)=prefs(c).getBoolean("system_echo",false)
     fun setSystemEcho(c:Context,value:Boolean){prefs(c).edit().putBoolean("system_echo",value).apply()}
+    /** Lowers video before the phone gets hot. On unless someone turns it off. */
+    fun adaptiveHeat(c:Context)=prefs(c).getBoolean("adaptive_heat",true)
+    fun setAdaptiveHeat(c:Context,value:Boolean){prefs(c).edit().putBoolean("adaptive_heat",value).apply()}
+    internal fun heatSensitivity(c:Context)=runCatching{HeatSensitivity.valueOf(prefs(c).getString("heat_sensitivity","")!!)}.getOrDefault(HeatSensitivity.BALANCED)
+    internal fun setHeatSensitivity(c:Context,value:HeatSensitivity){prefs(c).edit().putString("heat_sensitivity",value.name).apply()}
+    /** Where your own picture was left, as a part of the free room on the screen. */
+    internal fun previewSpot(c:Context)=PreviewSpot.read(prefs(c).getString("preview_spot",null))
+    internal fun setPreviewSpot(c:Context,spot:Spot){prefs(c).edit().putString("preview_spot",PreviewSpot.save(spot)).apply()}
     fun wifi(c: Context):Boolean {
         val n=c.getSystemService(ConnectivityManager::class.java)
         val caps=n.getNetworkCapabilities(n.activeNetwork)
         return caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)==true && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
 }
+/** [upgrade] means that people can be added; [notice] is a short problem that does not end the call. */
 data class CallState(val active:Boolean=false,val status:String="Ready to call",val connected:Boolean=false,
     val started:Long=0,val muted:Boolean=false,val camera:Boolean=false,val remoteCamera:Boolean=false,val cameraFront:Boolean=true,val switchingCamera:Boolean=false,
     val route:String="Speaker",val routes:List<Pair<Int,String>> = emptyList(),val local:VideoTrack?=null,
     val remote:VideoTrack?=null,val invite:String?=null,val shareId:Long=0,val metrics:String="",
-    val avSync:String="",val audioDiagnostics:String="",val quality:String="",val contact:Contact=Contact("private","Private Room"),val canInvite:Boolean=false)
+    val avSync:String="",val audioDiagnostics:String="",val quality:String="",val contact:Contact=Contact("private","Private Room"),val canInvite:Boolean=false,
+    val routeKind:RouteKind=RouteKind.SPEAKER,val upgrade:Boolean=false,val peer:String="",val notice:String="",val cooling:Boolean=false)
 object Calls {
     val state=MutableStateFlow(CallState())
-    var engine:CallEngine?=null
+    internal var engine:CallEngine?=null
     fun update(block:(CallState)->CallState) { state.update(block) }
 }
 

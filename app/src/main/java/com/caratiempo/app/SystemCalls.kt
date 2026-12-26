@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.telecom.CallAudioState
 import android.telecom.Connection
 import android.telecom.ConnectionRequest
 import android.telecom.ConnectionService
@@ -31,7 +32,7 @@ internal object SystemCalls {
     private const val KEY = "com.caratiempo.app.SYSTEM_CALL_ID"
     private val main = Handler(Looper.getMainLooper())
     private data class Entry(
-        val id: String, val name: String, val video: Boolean, val group: Boolean,
+        val id: String, var name: String, val video: Boolean, val group: Boolean,
         val incoming: Ringing? = null, var accepted: Boolean = false,
         var running: Boolean = false, var answerRequested: Boolean = false,
         var connection: CaraConnection? = null
@@ -114,6 +115,19 @@ internal object SystemCalls {
         }
     }
 
+    /** A private call that became a group stays the same call for watches and headsets. */
+    fun renamed(id: String, name: String) = dispatch {
+        entries[id]?.let {
+            it.name = name
+            it.connection?.setCallerDisplayName(name, TelecomManager.PRESENTATION_ALLOWED)
+        }
+    }
+    /** Asks Telecom to move the sound. False means that it cannot, and the audio system must be asked directly. */
+    fun route(id: String, kind: RouteKind, name: String): Boolean {
+        val entry = entries[id] ?: return false
+        return entry.running && entry.connection?.use(kind, name) == true
+    }
+
     fun requestId(request: ConnectionRequest): String? =
         request.extras?.getString(KEY)
             ?: request.extras?.getBundle(TelecomManager.EXTRA_OUTGOING_CALL_EXTRAS)?.getString(KEY)
@@ -184,6 +198,25 @@ internal object SystemCalls {
 }
 
 internal class CaraConnection(private val context: Context, private val id: String) : Connection() {
+    // These work on every supported Android version; the replacements exist only from Android 14.
+    // Without the Bluetooth permission the names stay unknown and Telecom picks the headset itself.
+    @android.annotation.SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
+    fun use(kind: RouteKind, name: String): Boolean {
+        val now = callAudioState ?: return false
+        val route = when (kind) {
+            RouteKind.EARPIECE -> CallAudioState.ROUTE_EARPIECE
+            RouteKind.SPEAKER -> CallAudioState.ROUTE_SPEAKER
+            RouteKind.WIRED, RouteKind.USB -> CallAudioState.ROUTE_WIRED_HEADSET
+            RouteKind.BLUETOOTH, RouteKind.HEARING -> CallAudioState.ROUTE_BLUETOOTH
+            RouteKind.OTHER -> return false
+        }
+        if (now.supportedRouteMask and route == 0) return false
+        val headset = if (route == CallAudioState.ROUTE_BLUETOOTH) runCatching {
+            now.supportedBluetoothDevices.firstOrNull { it.name == name || it.alias == name }
+        }.getOrNull() else null
+        return runCatching { if (headset != null) requestBluetoothAudio(headset) else setAudioRoute(route) }.isSuccess
+    }
     override fun onAnswer() = SystemCalls.answer(context, id)
     override fun onAnswer(videoState: Int) = SystemCalls.answer(context, id)
     override fun onReject() = SystemCalls.disconnect(context, id)

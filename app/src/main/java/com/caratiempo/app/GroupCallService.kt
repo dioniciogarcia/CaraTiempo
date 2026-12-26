@@ -13,7 +13,7 @@ class GroupCallService:Service(){
     override fun onBind(intent:Intent?):IBinder?=null
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
         if(intent?.action=="end"){NativeGroups.engine?.finish();stopSelf();return START_NOT_STICKY}
-        if(NativeGroups.engine!=null)return START_NOT_STICKY
+        if(NativeGroups.engine!=null&&GroupCallActivity.active)return START_NOT_STICKY
         val room=intent?.getStringExtra("room").orEmpty()
         val token=SecretStore.read(this,"account_session")
         if(!SystemCalls.mayStart(room)||room.isBlank()||token.isBlank()||Calls.state.value.active){NativeGroups.state.value=NativeGroupState();stopSelf();return START_NOT_STICKY}
@@ -30,7 +30,7 @@ class GroupCallService:Service(){
                 .setSmallIcon(R.drawable.voice_icon).setContentIntent(open).setOngoing(true).build()
             startForeground(71,note,ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or (if(cameraAllowed)ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA else 0))
             systemId=room.also{SystemCalls.started(applicationContext,it,"Group call",cameraAllowed,true)}
-            val engine=NativeGroupEngine(applicationContext,token,room,video){stopSelf()}
+            val engine=NativeGroupEngine(applicationContext,token,room,video,room){stopSelf()}
             NativeGroups.engine=engine;engine.start()
         }catch(e:Exception){NativeGroups.engine?.finish(false,"Could not start group call");NativeGroups.state.value=NativeGroupState(status="Could not start group call");stopSelf()}
         return START_NOT_STICKY

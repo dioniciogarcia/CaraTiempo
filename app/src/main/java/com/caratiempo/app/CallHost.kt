@@ -12,11 +12,14 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withStarted
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -114,18 +117,37 @@ abstract class CallHost:ComponentActivity(){
             window.insetsController?.show(WindowInsets.Type.systemBars())
         }
     }
-    @Composable internal fun ActiveCall(state:CallState){
+    protected fun groupCamera(){
+        if(granted(Manifest.permission.CAMERA))NativeGroups.engine?.toggleCamera()
+        else NativeGroups.update{it.copy(notice="Allow the camera in Android settings first")}
+    }
+    /** [canAdd] is off over the lock screen, which must not show contacts. */
+    @Composable internal fun ActiveCall(state:CallState,canAdd:Boolean=true){
+        var adding by remember{mutableStateOf(false)}
+        var hint by remember{mutableStateOf("")}
+        LaunchedEffect(hint){if(hint.isNotEmpty()){delay(7_000);hint=""}}
         val remote=state.remote.takeIf{state.remoteCamera}
         val local=state.local.takeIf{state.camera}
-        CallScreen(state,IncomingCalls.wasAnswered(state.contact.id),remote!=null,local!=null,CallActions(
+        CallScreen(if(hint.isEmpty())state else state.copy(notice=hint),IncomingCalls.wasAnswered(state.contact.id),remote!=null,local!=null,CallActions(
             mute={Calls.engine?.mute()},route={Calls.engine?.route(it)},
             camera={
                 if(granted(Manifest.permission.CAMERA))Calls.engine?.toggleCamera()
-                else Calls.update{it.copy(status="Enable camera permission before your next call")}
+                else hint="Allow the camera in Android settings first."
             },
             flip={Calls.engine?.flip()},invite={Calls.engine?.invite()},
-            end={startService(Intent(this,CallService::class.java).setAction("end"))}),
+            end={startService(Intent(this,CallService::class.java).setAction("end"))},
+            add=if(canAdd&&state.contact.id!="private")({
+                if(!state.connected)hint="Wait until you are both connected."
+                else if(state.upgrade)adding=true
+                else hint=state.contact.name+" needs the latest phone app or website before you can add people. Watches and TVs can only do one-to-one calls."
+            }) else null,
+            details={Calls.engine?.details=it}),
             remoteVideo={fill->remote?.let{FullVideo(it,mirror=false,fill=fill)}},
             localVideo={small->local?.let{if(small)SmallVideo(it,state.cameraFront) else FullVideo(it,mirror=state.cameraFront,fill=true)}})
+        if(adding)AddPeopleSheet(2,setOf(state.peer),{adding=false}){ids->
+            val answer=CompletableDeferred<String?>()
+            Calls.engine?.promote(ids){answer.complete(it)}?:answer.complete("This call has ended.")
+            answer.await()?.let{throw AccountError(it,409)}
+        }
     }
 }

@@ -84,7 +84,7 @@ class MainActivity:CallHost(){
     }
     override fun onWindowFocusChanged(hasFocus:Boolean){
         super.onWindowFocusChanged(hasFocus)
-        if(hasFocus)applyCallWindow(Calls.state.value.active)
+        if(hasFocus)applyCallWindow(Calls.state.value.active||GroupCallActivity.active)
     }
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
@@ -103,15 +103,17 @@ class MainActivity:CallHost(){
             CaraTheme{
                 val state by Calls.state.collectAsStateWithLifecycle()
                 val groupState by NativeGroups.state.collectAsStateWithLifecycle()
+                // A private call that becomes a group stays one call on this screen.
+                val inCall=state.active||groupState.room.isNotEmpty()
                 var continuation by remember{mutableStateOf<org.json.JSONObject?>(null)}
                 val owner=LocalLifecycleOwner.current
-                val videoPip=state.active&&(state.remoteCamera||state.camera)
+                val videoPip=state.active&&(state.remoteCamera||state.camera)||groupState.tiles.any{it.camera}
                 LaunchedEffect(videoPip){updatePip(videoPip)}
-                LaunchedEffect(state.active,pip.value){if(pip.value&&!state.active)finish()}
+                LaunchedEffect(inCall,pip.value){if(pip.value&&!inCall)finish()}
                 val scope=rememberCoroutineScope()
                 val account=remember{AccountState(applicationContext,scope)}
-                LaunchedEffect(account.token,state.active,groupState.room,owner){
-                    if(account.token.isNotEmpty()&&!state.active&&groupState.room.isEmpty())owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
+                LaunchedEffect(account.token,inCall,groupState.room,owner){
+                    if(account.token.isNotEmpty()&&!inCall&&groupState.room.isEmpty())owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
                         while(true){
                             continuation=runCatching{AccountApi.request("calls/continuation",account.token).optJSONObject("call")}.getOrNull()?:runCatching{AccountApi.request("groups/continuation",account.token).optJSONObject("call")}.getOrNull()
                             delay(10000)
@@ -160,8 +162,8 @@ class MainActivity:CallHost(){
                         }
                     }
                 }
-                LaunchedEffect(alertChange,account.token,state.active){
-                    if(alertChange>0&&account.token.isNotEmpty()&&!state.active&&owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)&&!account.busy)
+                LaunchedEffect(alertChange,account.token,inCall){
+                    if(alertChange>0&&account.token.isNotEmpty()&&!inCall&&owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)&&!account.busy)
                         runCatching{account.refresh(account.token)}
                 }
                 var security by remember{mutableStateOf("")}
@@ -195,35 +197,35 @@ class MainActivity:CallHost(){
                 LaunchedEffect(owner){owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){fullScreen=CallNotifications.fullScreenAllowed(this@MainActivity)}}
                 LaunchedEffect(account.token){if(account.token.isEmpty()){recentsOpen=false;viewing="";entry=null;clearing=false}}
                 // Fetches only when Recents is open and something actually changed.
-                LaunchedEffect(recentsOpen,recents.revision,account.token,state.active){if(recentsOpen&&account.token.isNotEmpty()&&!state.active)recents.load()}
-                LaunchedEffect(recentsOpen,recents.missed,state.active,settings,owner){
-                    if(recentsOpen&&!settings&&!state.active)owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){CallNotifications.hideMissed(this@MainActivity);if(recents.missed>0)recents.seen()}
+                LaunchedEffect(recentsOpen,recents.revision,account.token,inCall){if(recentsOpen&&account.token.isNotEmpty()&&!inCall)recents.load()}
+                LaunchedEffect(recentsOpen,recents.missed,inCall,settings,owner){
+                    if(recentsOpen&&!settings&&!inCall)owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){CallNotifications.hideMissed(this@MainActivity);if(recents.missed>0)recents.seen()}
                 }
                 val signedOut=account.token.isEmpty()
                 var ignoredTransfer by remember{mutableStateOf("")}
                 val ongoing=continuation
-                if(ongoing!=null&&!state.active&&groupState.room.isEmpty()&&!signedOut&&ongoing.optString("id")!=ignoredTransfer&&ringing==null){
+                if(ongoing!=null&&!inCall&&groupState.room.isEmpty()&&!signedOut&&ongoing.optString("id")!=ignoredTransfer&&ringing==null){
                     AlertDialog(onDismissRequest={ignoredTransfer=ongoing.optString("id")},title={Text("Continue call?")},text={Text("Move your active call from your other device to this phone.")},
                         confirmButton={TextButton(onClick={ignoredTransfer=ongoing.optString("id");scope.launch{
                             try{val r=AccountApi.request(if(ongoing.optBoolean("group"))"groups/transfer" else "calls/transfer",account.token,org.json.JSONObject().put("id",ongoing.optString("id")));start(CallLaunch(account.token,r.optBoolean("video"),r.getString("id"),ongoing.optString("displayName").ifBlank{ongoing.optString("username","Group call")},r.optBoolean("group")))}
                             catch(e:Exception){account.message=e.message?:"Transfer unavailable"}
                         }}){Text("Continue here")}},dismissButton={TextButton(onClick={ignoredTransfer=ongoing.optString("id")}){Text("Not now")}})
                 }
-                DisposableEffect(state.active){
-                    applyCallWindow(state.active)
+                DisposableEffect(inCall){
+                    applyCallWindow(inCall)
                     onDispose{applyCallWindow(false)}
                 }
                 // Dark icons in the status bar only over the light contact and settings screens.
-                val lightBars=!dark&&!state.active&&ringing==null&&(updating||settings||(!signedOut&&person==null))
+                val lightBars=!dark&&!inCall&&ringing==null&&(updating||settings||(!signedOut&&person==null))
                 SideEffect{WindowCompat.getInsetsController(window,window.decorView).apply{isAppearanceLightStatusBars=lightBars;isAppearanceLightNavigationBars=lightBars}}
-                LaunchedEffect(account.token,state.active,owner){
-                    if(!state.active)owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED){account.poll()}
+                LaunchedEffect(account.token,inCall,owner){
+                    if(!inCall)owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED){account.poll()}
                 }
-                LaunchedEffect(state.active){if(state.active){answering=null;sheet=Sheet.NONE;removing=null;entry=null;clearing=false;settings=false;updating=false;microphoneTest=false}}
-                LaunchedEffect(state.active,owner){
-                    if(!state.active)owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){Updates.resumed(this@MainActivity);Updates.checkQuietly(this@MainActivity)}
+                LaunchedEffect(inCall){if(inCall){answering=null;sheet=Sheet.NONE;removing=null;entry=null;clearing=false;settings=false;updating=false;microphoneTest=false}}
+                LaunchedEffect(inCall,owner){
+                    if(!inCall)owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){Updates.resumed(this@MainActivity);Updates.checkQuietly(this@MainActivity)}
                 }
-                val showingUpdate=updating&&!state.active&&ringing==null
+                val showingUpdate=updating&&!inCall&&ringing==null
                 DisposableEffect(showingUpdate,owner){
                     val watcher=LifecycleEventObserver{_,_->Updates.visible=showingUpdate&&owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)}
                     Updates.visible=showingUpdate;owner.lifecycle.addObserver(watcher)
@@ -237,7 +239,7 @@ class MainActivity:CallHost(){
                 }
                 LaunchedEffect(state.invite){
                     val url=state.invite
-                    if(url!=null&&state.active){
+                    if(url!=null&&inCall){
                         Calls.update{it.copy(invite=null)}
                         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,"Join my private call: "+url),"Share private invite"))
                     }
@@ -256,14 +258,13 @@ class MainActivity:CallHost(){
                         pip.value->androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()){
                             val remote=state.remote.takeIf{state.remoteCamera}
                             val local=state.local.takeIf{state.camera}
-                            if(remote!=null)FullVideo(remote,mirror=false,fill=false)
+                            if(groupState.room.isNotEmpty())GroupPip(groupState)
+                            else if(remote!=null)FullVideo(remote,mirror=false,fill=false)
                             else if(local!=null)FullVideo(local,mirror=state.cameraFront,fill=false)
                             else Text("CaraTiempo",color=Color.White)
                         }
                         state.active->ActiveCall(state)
-                        groupState.room.isNotEmpty()->androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(),contentAlignment=androidx.compose.ui.Alignment.Center){
-                            Button(onClick={startActivity(GroupCallActivity.intent(this@MainActivity,groupState.room,groupState.video))}){Text("Return to group call")}
-                        }
+                        groupState.room.isNotEmpty()->ActiveGroup(groupState,true,::groupCamera,null)
                         ringing!=null->IncomingScreen(ringing,answering!=null,onAccept={answer(ringing)},onDecline={decline(ringing)})
                         updating->{
                             BackHandler{updating=false}
@@ -278,10 +279,13 @@ class MainActivity:CallHost(){
                             var wifi by remember{mutableStateOf(Preferences.quality(this@MainActivity,true))}
                             var mobile by remember{mutableStateOf(Preferences.quality(this@MainActivity,false))}
                             var systemEcho by remember{mutableStateOf(Preferences.systemEcho(this@MainActivity))}
+                            var heat by remember{mutableStateOf(Preferences.adaptiveHeat(this@MainActivity))}
+                            var sensitivity by remember{mutableStateOf(Preferences.heatSensitivity(this@MainActivity))}
                             SettingsScreen(account.username,account.alias,account.devices,wifi,mobile,roomPassword.isNotEmpty(),account.busy,account.message,{account.message=""},{settings=false},
                                 onSignOut={account.signOut()},onRemoveDevice={account.removeDevice(it)},
                                 onQuality={onWifi,q->Preferences.setQuality(this@MainActivity,onWifi,q);if(onWifi)wifi=q else mobile=q},
                                 onForgetRoom={SecretStore.clear(this@MainActivity);roomPassword=""},onMicTest={microphoneTest=true},systemEcho=systemEcho,onSystemEcho={Preferences.setSystemEcho(this@MainActivity,it);systemEcho=it},
+                                heat={HeatSetting(heat,sensitivity,{Preferences.setAdaptiveHeat(this@MainActivity,it);heat=it}){Preferences.setHeatSensitivity(this@MainActivity,it);sensitivity=it}},
                                 userId=account.userId,hasPhoto=account.photo.isNotEmpty(),onPhoto={choosePhoto("")},onRemovePhoto={account.removePhoto("")},
                                 notifications={if(account.token.isNotEmpty()){
                                     SettingRow(androidx.compose.material.icons.Icons.Outlined.Lock,"Account and security","Display name, password and recovery code",true){TextAction("Manage",onClick={security="manage"})}
@@ -330,7 +334,7 @@ class MainActivity:CallHost(){
                             onRespond={person,accept->account.respond(person,accept)},onOpen={dismiss();viewing=it.id})
                     }
                 }
-                if(security.isNotEmpty()&&!state.active&&ringing==null)SecurityDialog(account.token,account.alias,security=="reset",onClose={security=""},onSaved={
+                if(security.isNotEmpty()&&!inCall&&ringing==null)SecurityDialog(account.token,account.alias,security=="reset",onClose={security=""},onSaved={
                     if(account.token.isNotEmpty())scope.launch{runCatching{account.refresh(account.token)}}
                     account.message=it
                 })

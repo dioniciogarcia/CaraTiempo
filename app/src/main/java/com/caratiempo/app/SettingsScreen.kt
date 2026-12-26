@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -19,6 +20,8 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,7 +39,7 @@ import androidx.compose.ui.unit.sp
 internal fun shortName(q:Quality)=when(q){Quality.SAVER->"Saver";Quality.BALANCED->"Medium";Quality.HD->"High";Quality.MAX->"Max"}
 
 @Composable internal fun SettingsScreen(username:String,alias:String,devices:List<Device>,wifi:Quality,mobile:Quality,roomSaved:Boolean,busy:Boolean,notice:String,
-    onDismissNotice:()->Unit,onClose:()->Unit,onSignOut:()->Unit,onRemoveDevice:(Device)->Unit,onQuality:(Boolean,Quality)->Unit,onForgetRoom:()->Unit,onMicTest:()->Unit,systemEcho:Boolean,onSystemEcho:(Boolean)->Unit,notifications:@Composable ()->Unit,userId:String="",hasPhoto:Boolean=false,onPhoto:()->Unit={},onRemovePhoto:()->Unit={},updates:@Composable ()->Unit){
+    onDismissNotice:()->Unit,onClose:()->Unit,onSignOut:()->Unit,onRemoveDevice:(Device)->Unit,onQuality:(Boolean,Quality)->Unit,onForgetRoom:()->Unit,onMicTest:()->Unit,systemEcho:Boolean,onSystemEcho:(Boolean)->Unit,notifications:@Composable ()->Unit,userId:String="",hasPhoto:Boolean=false,onPhoto:()->Unit={},onRemovePhoto:()->Unit={},heat:@Composable ()->Unit={},updates:@Composable ()->Unit){
     val p=LocalPalette.current
     Column(Modifier.fillMaxSize().background(p.background).verticalScroll(rememberScrollState()).safeDrawingPadding().padding(start=20.dp,end=20.dp,top=10.dp,bottom=24.dp),
         verticalArrangement=Arrangement.spacedBy(14.dp)){
@@ -62,8 +65,10 @@ internal fun shortName(q:Quality)=when(q){Quality.SAVER->"Saver";Quality.BALANCE
             Column(Modifier.padding(vertical=16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
                 QualityPicker("Quality on Wi-Fi",wifi){onQuality(true,it)}
                 QualityPicker("Quality on mobile data",mobile){onQuality(false,it)}
-                Label("Calls adapt to network changes and reduce video quality if the phone heats up.",14.sp,FontWeight.Normal,p.muted)
+                Label("This is the best quality a call may use. It adapts to the network by itself.",14.sp,FontWeight.Normal,p.muted)
             }
+            HorizontalDivider(color=p.line)
+            heat()
         }
         if(username.isNotEmpty())Group{notifications()}
         Group{
@@ -106,21 +111,36 @@ private fun deviceIcon(platform:String)=when(platform){"android"->Icons.Outlined
         }
     }
 }
-@Composable private fun QualityPicker(label:String,selected:Quality,onPick:(Quality)->Unit){
+@Composable private fun QualityPicker(label:String,selected:Quality,onPick:(Quality)->Unit)=
+    Picker(label,"${selected.height}p, ${selected.fps} fps",listOf(Quality.SAVER,Quality.BALANCED,Quality.HD,Quality.MAX),selected,::shortName,onPick)
+@Composable private fun <T> Picker(label:String,detail:String,options:List<T>,selected:T,name:(T)->String,onPick:(T)->Unit){
     val p=LocalPalette.current
     Column{
         Row(Modifier.fillMaxWidth().padding(bottom=8.dp),verticalAlignment=Alignment.CenterVertically){
             Label(label,16.sp,FontWeight.SemiBold,modifier=Modifier.weight(1f))
-            Label("${selected.height}p, ${selected.fps} fps",14.sp,FontWeight.Normal,p.muted)
+            Label(detail,14.sp,FontWeight.Normal,p.muted)
         }
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.track).padding(3.dp).selectableGroup()){
-            listOf(Quality.SAVER,Quality.BALANCED,Quality.HD,Quality.MAX).forEach{q->
+            options.forEach{q->
                 val on=q==selected
                 Box(Modifier.weight(1f).heightIn(min=44.dp).clip(RoundedCornerShape(13.dp)).background(if(on)p.selected else Color.Transparent)
                     .selectable(on,role=Role.RadioButton){onPick(q)},contentAlignment=Alignment.Center){
-                    Label(shortName(q),14.sp,FontWeight.SemiBold,if(on)p.onSelected else p.muted,lines=1,align=TextAlign.Center)
+                    Label(name(q),14.sp,FontWeight.SemiBold,if(on)p.onSelected else p.muted,lines=1,align=TextAlign.Center)
                 }
             }
         }
     }
+}
+/** Whether calls lower the video before the phone gets hot, and how early. */
+@Composable internal fun HeatSetting(on:Boolean,sensitivity:HeatSensitivity,onToggle:(Boolean)->Unit,onSensitivity:(HeatSensitivity)->Unit){
+    val p=LocalPalette.current
+    Row(Modifier.fillMaxWidth().toggleable(on,role=Role.Switch,onValueChange=onToggle).heightIn(min=72.dp).padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){
+        Column(Modifier.weight(1f)){
+            Label("Adaptive thermal management",16.sp,FontWeight.SemiBold)
+            Label(if(on)"Lowers video step by step when the phone gets warm, and raises it again once it cools" else "Off. Android still protects the phone when it gets very hot",14.sp,FontWeight.Normal,p.muted)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(on,null,colors=SwitchDefaults.colors(checkedTrackColor=Blue,checkedThumbColor=Color.White,checkedBorderColor=Blue,uncheckedTrackColor=p.track,uncheckedThumbColor=p.muted,uncheckedBorderColor=p.muted))
+    }
+    if(on)Box(Modifier.padding(bottom=16.dp)){Picker("When to start",sensitivity.detail,HeatSensitivity.entries,sensitivity,{it.label},onSensitivity)}
 }

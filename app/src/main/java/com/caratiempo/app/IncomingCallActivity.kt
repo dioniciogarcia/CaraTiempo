@@ -63,6 +63,9 @@ class IncomingCallActivity:CallHost(){
         setContent{
             CaraTheme(dark=true){
                 val state by Calls.state.collectAsStateWithLifecycle()
+                val group by NativeGroups.state.collectAsStateWithLifecycle()
+                // People can be added while this call is still over the lock screen; it goes on right here.
+                val grown=group.room.isNotEmpty()&&group.adopted
                 val ringing by IncomingCalls.current.collectAsStateWithLifecycle()
                 val shown=answering?:ringing
                 val owner=LocalLifecycleOwner.current
@@ -77,7 +80,9 @@ class IncomingCallActivity:CallHost(){
                         }
                     }
                 }
-                LaunchedEffect(shown,state.active){if(shown==null&&!state.active){delay(150);finishAndRemoveTask()}}
+                LaunchedEffect(shown,state.active,grown){if(shown==null&&!state.active&&!grown){delay(150);finishAndRemoveTask()}}
+                // A group call that was answered here has its own screen.
+                LaunchedEffect(group.room){if(group.room.isNotEmpty()&&!group.adopted){answering=null;finishAndRemoveTask()}}
                 // The message that a call is over can get lost, so while this is on screen, ask.
                 LaunchedEffect(ringing?.id,owner){
                     val call=ringing
@@ -89,7 +94,8 @@ class IncomingCallActivity:CallHost(){
                     }
                 }
                 Box(Modifier.fillMaxSize().background(DarkPalette.background)){
-                    if(state.active)ActiveCall(state)
+                    if(state.active)ActiveCall(state,canAdd=!locked())
+                    else if(grown)ActiveGroup(group,!locked(),::groupCamera,null)
                     else if(shown!=null)IncomingScreen(shown,answering!=null,onAccept={answer(shown)},onDecline={decline(shown)})
                 }
             }
