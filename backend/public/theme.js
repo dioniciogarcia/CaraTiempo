@@ -10,7 +10,7 @@
   document.documentElement.dataset.theme=theme;
   const meta=document.querySelector('meta[name=theme-color]');
   // Calls and sign-in are always dark, like the Android app.
-  if(meta)meta.content=document.documentElement.classList.contains('always-dark')?'#080d18':theme==='light'?'#ffffff':'#080d18';
+  if(meta)meta.content=document.documentElement.classList.contains('always-dark')?'#080d18':theme==='light'?'#ffffff':'#000000';
  }
  dark.addEventListener('change',apply);
  // A change made in another CaraTiempo screen applies here too.

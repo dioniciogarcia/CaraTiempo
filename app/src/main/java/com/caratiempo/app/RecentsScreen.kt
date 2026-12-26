@@ -14,13 +14,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -30,7 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -42,57 +41,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Date
 
-/** Contacts and Recents, one tap apart. */
-@Composable internal fun HomeTabs(recents:Boolean,missed:Int,onTab:(Boolean)->Unit,content:@Composable ()->Unit){
-    val p=LocalPalette.current
-    Column(Modifier.fillMaxSize().background(p.background)){
-        Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars)){content()}
-        HorizontalDivider(color=p.line)
-        Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal+WindowInsetsSides.Bottom)).height(64.dp).selectableGroup(),horizontalArrangement=Arrangement.Center){
-            Tab("Contacts",CallIcons.People,!recents,0){onTab(false)}
-            Tab("Recents",CallIcons.Recents,recents,missed){onTab(true)}
-        }
-    }
-}
-@Composable private fun RowScope.Tab(text:String,icon:ImageVector,selected:Boolean,badge:Int,onClick:()->Unit){
-    val p=LocalPalette.current
-    val color=if(selected)p.accent else p.muted
-    Column(Modifier.weight(1f).widthIn(max=220.dp).fillMaxHeight().selectable(selected,role=Role.Tab,onClick=onClick)
-        .then(if(badge>0)Modifier.semantics{contentDescription="$text, $badge missed"} else Modifier),
-        horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-        Box{
-            Icon(icon,null,Modifier.padding(horizontal=12.dp).size(25.dp),tint=color)
-            if(badge>0)Box(Modifier.align(Alignment.TopEnd).offset(x=2.dp,y=(-4).dp).defaultMinSize(18.dp,18.dp).clip(CircleShape).background(EndRed).padding(horizontal=5.dp),contentAlignment=Alignment.Center){
-                Label(if(badge>9)"9+" else "$badge",11.sp,FontWeight.Bold,Color.White)
-            }
-        }
-        Spacer(Modifier.height(3.dp));Label(text,12.sp,if(selected)FontWeight.Bold else FontWeight.SemiBold,color,lines=1)
-    }
-}
-
-@Composable internal fun RecentsScreen(state:RecentsState,username:String,notice:String,onDismissNotice:()->Unit,contacts:Set<String>,enabled:Boolean,
-    onSettings:()->Unit,onOpen:(CallGroup)->Unit,onClear:()->Unit,onCall:(CallGroup,Boolean)->Unit){
-    RecentsList(state.calls,state.onlyMissed,state.loading,state.loaded,state.more,state.unsupported,username,notice,onDismissNotice,contacts,enabled,{state.filter(it)},{state.loadMore()},onSettings,onOpen,onClear,onCall)
+@Composable internal fun RecentsScreen(state:RecentsState,notice:String,onDismissNotice:()->Unit,contacts:Set<String>,enabled:Boolean,
+    onBack:()->Unit,onOpen:(CallGroup)->Unit,onClear:()->Unit,onCall:(CallGroup,Boolean)->Unit){
+    RecentsList(state.calls,state.onlyMissed,state.loading,state.loaded,state.more,state.unsupported,notice,onDismissNotice,contacts,enabled,{state.filter(it)},{state.loadMore()},onBack,onOpen,onClear,onCall)
 }
 /** Drawing only, so it can be tested without an account. */
-@Composable internal fun RecentsList(calls:List<RecentCall>,onlyMissed:Boolean,loading:Boolean,loaded:Boolean,more:Boolean,unsupported:Boolean,username:String,notice:String,onDismissNotice:()->Unit,
-    contacts:Set<String>,enabled:Boolean,onFilter:(Boolean)->Unit,onMore:()->Unit,onSettings:()->Unit,onOpen:(CallGroup)->Unit,onClear:()->Unit,onCall:(CallGroup,Boolean)->Unit,now:Long=System.currentTimeMillis()){
+@Composable internal fun RecentsList(calls:List<RecentCall>,onlyMissed:Boolean,loading:Boolean,loaded:Boolean,more:Boolean,unsupported:Boolean,notice:String,onDismissNotice:()->Unit,
+    contacts:Set<String>,enabled:Boolean,onFilter:(Boolean)->Unit,onMore:()->Unit,onBack:()->Unit,onOpen:(CallGroup)->Unit,onClear:()->Unit,onCall:(CallGroup,Boolean)->Unit,now:Long=System.currentTimeMillis()){
     val p=LocalPalette.current
     val days=remember(calls,now/3_600_000){RecentsText.days(calls,now)}
     val list=rememberLazyListState()
     val nearEnd by remember{derivedStateOf{val i=list.layoutInfo;(i.visibleItemsInfo.lastOrNull()?.index?:0)>=i.totalItemsCount-6}}
     LaunchedEffect(nearEnd,more,loading){if(nearEnd&&more&&!loading)onMore()}
-    LazyColumn(Modifier.fillMaxSize().background(p.background),list,contentPadding=WindowInsets.safeDrawing.add(WindowInsets(20.dp,10.dp,20.dp,24.dp)).asPaddingValues()){
+    LazyColumn(Modifier.fillMaxSize().background(p.background),list,contentPadding=WindowInsets.safeDrawing.add(WindowInsets(16.dp,10.dp,16.dp,24.dp)).asPaddingValues()){
         item(key="top"){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                Label("Recents",34.sp,FontWeight.ExtraBold,modifier=Modifier.weight(1f).semantics{heading()},lines=1)
-                if(calls.isNotEmpty())TextAction("Clear",p.muted,onClick=onClear)
-                Surface(onClick=onSettings,shape=CircleShape,color=Color.Transparent,modifier=Modifier.size(48.dp).semantics{contentDescription="Settings and your account"}){
-                    Box(contentAlignment=Alignment.Center){InitialAvatar(username,44.dp)}
-                }
+                RoundButton(Icons.AutoMirrored.Rounded.ArrowBack,"Back",tint=p.ink,onClick=onBack)
+                Label("Call history",19.sp,FontWeight.Bold,modifier=Modifier.weight(1f).semantics{heading()},lines=1,align=TextAlign.Center)
+                Spacer(Modifier.width(44.dp))
             }
             Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if(p.dark)p.surface else p.track).padding(3.dp).selectableGroup()){
+            Row(verticalAlignment=Alignment.CenterVertically){Row(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(if(p.dark)p.surface else p.track).padding(3.dp).selectableGroup()){
                 listOf(false to "All",true to "Missed").forEach{(value,text)->
                     val on=onlyMissed==value
                     Box(Modifier.weight(1f).heightIn(min=42.dp).clip(RoundedCornerShape(13.dp)).background(if(on)p.selected else Color.Transparent).selectable(on,role=Role.RadioButton){onFilter(value)},contentAlignment=Alignment.Center){
@@ -100,6 +69,7 @@ import java.util.Date
                     }
                 }
             }
+            if(calls.isNotEmpty())TextAction("Clear",p.muted,Modifier.padding(start=6.dp),onClick=onClear)}
             if(notice.isNotEmpty()){Spacer(Modifier.height(14.dp));Notice(notice,onDismiss=onDismissNotice)}
         }
         if(calls.isEmpty())item(key="empty"){
@@ -121,14 +91,14 @@ import java.util.Date
         if(more)item(key="more"){Box(Modifier.fillMaxWidth().padding(20.dp),contentAlignment=Alignment.Center){CircularProgressIndicator(Modifier.size(26.dp),color=p.accent,strokeWidth=3.dp)}}
     }
 }
-@Composable private fun arrow(c:RecentCall)=if(c.missed)CallIcons.Missed else if(c.outgoing)CallIcons.Outgoing else CallIcons.Incoming
-@Composable private fun time(ms:Long)=DateFormat.getTimeFormat(LocalContext.current).format(Date(ms))
+private fun arrow(c:RecentCall)=if(c.missed)CallIcons.Missed else if(c.outgoing)CallIcons.Outgoing else CallIcons.Incoming
+@Composable internal fun time(ms:Long)=DateFormat.getTimeFormat(LocalContext.current).format(Date(ms))
 
 @Composable private fun RecentRow(group:CallGroup,divider:Boolean,contact:Boolean,enabled:Boolean,onOpen:()->Unit,onCall:()->Unit){
     val p=LocalPalette.current
     val c=group.first;val name=c.person.label
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClickLabel="Call details",onClick=onOpen),verticalAlignment=Alignment.CenterVertically){
-        InitialAvatar(name,46.dp);Spacer(Modifier.width(14.dp))
+        PersonAvatar(c.person.id,name,46.dp);Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)){
             Row(Modifier.heightIn(min=67.dp),verticalAlignment=Alignment.CenterVertically){
                 Column(Modifier.weight(1f)){
@@ -148,13 +118,26 @@ import java.util.Date
     }
 }
 
+/** One call in full: what happened, when and for how long. */
+@Composable internal fun CallRecord(c:RecentCall,onDelete:(()->Unit)?=null){
+    val p=LocalPalette.current
+    val context=LocalContext.current
+    Row(Modifier.heightIn(min=66.dp),verticalAlignment=Alignment.CenterVertically){
+        Icon(arrow(c),null,Modifier.size(20.dp),tint=if(c.missed)p.danger else p.accent);Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f).padding(vertical=6.dp)){
+            Label(RecentsText.full(c),16.sp,FontWeight.SemiBold,if(c.missed)p.danger else p.ink)
+            Label(DateFormat.getMediumDateFormat(context).format(Date(c.created))+", "+DateFormat.getTimeFormat(context).format(Date(c.created))+if(c.duration>0)"\nTalked for "+RecentsText.duration(c.duration) else "",14.sp,FontWeight.Normal,p.muted,tabular=true)
+        }
+        if(onDelete!=null)RoundButton(CallIcons.Delete,"Delete this call",container=Color.Transparent,tint=p.muted,iconSize=21.dp,onClick=onDelete)
+    }
+}
+
 @Composable internal fun RecentSheet(group:CallGroup,contact:Boolean,onClose:()->Unit,onCall:(Boolean)->Unit,onDelete:(List<RecentCall>)->Unit){
     val p=LocalPalette.current
     val name=group.person.label
-    val context=LocalContext.current
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start=22.dp,end=22.dp,top=22.dp,bottom=16.dp)){
         Row(verticalAlignment=Alignment.CenterVertically){
-            InitialAvatar(name,64.dp);Spacer(Modifier.width(16.dp))
+            PersonAvatar(group.person.id,name,64.dp);Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)){Label(name,24.sp,FontWeight.ExtraBold,lines=1,modifier=Modifier.semantics{heading()});Label("@"+group.person.username,15.sp,color=p.muted,lines=1)}
             RoundButton(Icons.Rounded.Close,"Close",tint=p.muted,onClick=onClose)
         }
@@ -165,14 +148,7 @@ import java.util.Date
         }else Label("$name is not in your contacts, so you can't call back.",15.sp,FontWeight.Normal,p.muted)
         Spacer(Modifier.height(16.dp))
         group.calls.forEachIndexed{i,c->
-            Row(Modifier.heightIn(min=66.dp),verticalAlignment=Alignment.CenterVertically){
-                Icon(arrow(c),null,Modifier.size(20.dp),tint=if(c.missed)p.danger else p.accent);Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)){
-                    Label(RecentsText.full(c),16.sp,FontWeight.SemiBold,if(c.missed)p.danger else p.ink)
-                    Label(DateFormat.getMediumDateFormat(context).format(Date(c.created))+", "+DateFormat.getTimeFormat(context).format(Date(c.created))+if(c.duration>0)"\nTalked for "+RecentsText.duration(c.duration) else "",14.sp,FontWeight.Normal,p.muted,tabular=true)
-                }
-                if(group.calls.size>1)RoundButton(CallIcons.Delete,"Delete this call",container=Color.Transparent,tint=p.muted,iconSize=21.dp){onDelete(listOf(c))}
-            }
+            CallRecord(c,if(group.calls.size>1){{onDelete(listOf(c))}} else null)
             if(i<group.calls.lastIndex)HorizontalDivider(Modifier.padding(start=34.dp),color=p.line)
         }
         Spacer(Modifier.height(6.dp))

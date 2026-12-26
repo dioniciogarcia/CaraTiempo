@@ -4,8 +4,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,8 +24,8 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.*
@@ -35,9 +38,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -46,6 +52,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -59,80 +66,119 @@ import androidx.compose.ui.unit.sp
     }
 }
 
-@Composable internal fun HomeScreen(username:String,people:List<Person>,notice:String,busy:Boolean,
-    onDismissNotice:()->Unit,onSettings:()->Unit,onLink:()->Unit,onAdd:()->Unit,
-    onCall:(Person,Boolean)->Unit,update:@Composable ()->Unit={},onRespond:(Person,Boolean)->Unit,onOpen:(Person)->Unit){
-    val p=LocalPalette.current
-    val contacts=people.filter{it.status=="accepted"}
-    val requests=people.filter{it.status=="pending"}.sortedBy{it.outgoing}
-    LazyColumn(Modifier.fillMaxSize().background(p.background),
-        contentPadding=WindowInsets.safeDrawing.add(WindowInsets(20.dp,10.dp,20.dp,24.dp)).asPaddingValues()){
-        item(key="top"){
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                Label("CaraTiempo",34.sp,FontWeight.ExtraBold,modifier=Modifier.weight(1f).semantics{heading()},lines=1)
-                Surface(onClick=onSettings,shape=CircleShape,color=Color.Transparent,modifier=Modifier.size(48.dp).semantics{contentDescription="Settings and your account"}){
-                    Box(contentAlignment=Alignment.Center){
-                        if(username.isEmpty())Icon(Icons.Outlined.Settings,null,tint=p.muted) else InitialAvatar(username,44.dp)
-                    }
+/** Letter or photo of a contact, filling the box it is in. Every person keeps one color on all devices. */
+private val tones=listOf(0xFF3E6BB8 to 0xFF1C2F63,0xFF2E8C86 to 0xFF123F4A,0xFF8A55B5 to 0xFF3A2163,0xFFB5603F to 0xFF571F2B,0xFFB84A7A to 0xFF54204D,0xFF5B6B86 to 0xFF262F42)
+@Composable internal fun BoxScope.TileArt(person:Person,letter:TextUnit,edge:Int){
+    val (from,to)=tones[Tiles.tone(person.username)]
+    Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(Color(from),Color(to)))).clearAndSetSemantics{},contentAlignment=Alignment.Center){
+        // Follows the tile, not the system text size.
+        val size=with(LocalDensity.current){(letter.value.dp).toSp()}
+        Label(person.label.take(1).uppercase(),size,FontWeight.Bold,Color(0xEBFFFFFF))
+    }
+    Photo(person.id,person.photo,edge,Modifier.matchParentSize())
+}
+@Composable private fun Tile(u:Person,now:Long,enabled:Boolean,onOpen:()->Unit,onCall:(Boolean)->Unit){
+    val c=u.last;val video=c?.video?:true;val name=u.label
+    Box(Modifier.fillMaxWidth().height(252.dp).clip(RoundedCornerShape(34.dp)).clickable(onClickLabel="Contact details",onClick=onOpen)){
+        TileArt(u,92.sp,PhotoStore.TILE)
+        Box(Modifier.matchParentSize().background(if(u.photo.isEmpty())Brush.verticalGradient(.66f to Color.Transparent,1f to Color(0x66050810))
+            else Brush.verticalGradient(0f to Color(0x80050810),.3f to Color.Transparent,.52f to Color.Transparent,1f to Color(0xB8050810))))
+        Label(name,18.sp,FontWeight.Bold,Color.White,Modifier.align(Alignment.TopStart).padding(18.dp),lines=1)
+        Column(Modifier.align(Alignment.BottomStart).padding(start=18.dp,end=68.dp,bottom=17.dp).heightIn(min=40.dp),verticalArrangement=Arrangement.Center){
+            val color=if(c?.missed==true)Color(0xFFFFB4AB) else Color.White
+            if(c==null)Label("No calls yet",14.sp,FontWeight.SemiBold,color,lines=1)
+            else{
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Icon(if(c.missed)CallIcons.Missed else if(c.outgoing)CallIcons.Outgoing else CallIcons.Incoming,if(c.missed)null else if(c.outgoing)"Outgoing" else "Incoming",Modifier.size(16.dp),tint=color);Spacer(Modifier.width(5.dp))
+                    Label(if(c.missed)"Missed" else if(video)"Video" else "Voice",14.sp,FontWeight.SemiBold,color,lines=1)
                 }
-            }
-            Spacer(Modifier.height(18.dp))
-            Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                BigAction("Create link",Icons.Rounded.Link,Modifier.weight(1f),onLink)
-                BigAction("Add contact",Icons.Outlined.PersonAdd,Modifier.weight(1f),onAdd)
-            }
-            update()
-            if(notice.isNotEmpty()){Spacer(Modifier.height(14.dp));Notice(notice,onDismiss=onDismissNotice)}
-        }
-        if(requests.isNotEmpty()){
-            item(key="requests"){SectionTitle("Requests")}
-            items(requests,key={"r"+it.id}){u->
-                val name=u.label
-                Row(Modifier.fillMaxWidth().heightIn(min=76.dp),verticalAlignment=Alignment.CenterVertically){
-                    InitialAvatar(name,52.dp);Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)){
-                        Label(name,18.sp,FontWeight.SemiBold,lines=1)
-                        if(u.outgoing)Label("Request sent",14.sp,color=p.muted,lines=1)
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    if(u.outgoing)TextAction("Cancel",p.muted,enabled=!busy){onRespond(u,false)}
-                    else{
-                        RoundButton(Icons.Rounded.Close,"Decline $name",tint=p.muted,enabled=!busy){onRespond(u,false)}
-                        Spacer(Modifier.width(10.dp))
-                        PillButton("Accept",height=44.dp,textSize=15.sp,enabled=!busy){onRespond(u,true)}
-                    }
-                }
+                Label(Tiles.day(c.created,now)?:time(c.created),14.sp,FontWeight.Normal,color,lines=1,tabular=true)
             }
         }
-        item(key="contacts"){SectionTitle("Contacts")}
-        if(contacts.isEmpty())item(key="empty"){
-            Label("Tap Add contact and type a friend's username. You can call each other once they accept.",16.sp,FontWeight.Normal,p.muted,Modifier.padding(top=8.dp,end=24.dp))
-        }
-        items(contacts,key={"c"+it.id}){u->
-            val name=u.label
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(enabled=!busy,onClickLabel="Contact options"){onOpen(u)}
-                .heightIn(min=76.dp),verticalAlignment=Alignment.CenterVertically){
-                InitialAvatar(name,52.dp);Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)){
-                    Row(Modifier.heightIn(min=75.dp),verticalAlignment=Alignment.CenterVertically){
-                        Label(name,18.sp,FontWeight.SemiBold,modifier=Modifier.weight(1f),lines=1)
-                        Spacer(Modifier.width(10.dp))
-                        RoundButton(Icons.Rounded.Call,"Call $name",enabled=!busy,iconSize=21.dp){onCall(u,false)}
-                        Spacer(Modifier.width(10.dp))
-                        RoundButton(Icons.Rounded.Videocam,"Video call $name",enabled=!busy,iconSize=23.dp){onCall(u,true)}
-                    }
-                    if(u!=contacts.last())HorizontalDivider(color=p.line)
-                }
-            }
+        RoundButton(if(video)Icons.Rounded.Videocam else Icons.Rounded.Call,if(video)"Video call $name" else "Call $name",Modifier.align(Alignment.BottomEnd).padding(12.dp),size=50.dp,iconSize=24.dp,
+            container=Color(0x9E1C2230),tint=Color.White,enabled=enabled){onCall(video)}
+    }
+}
+@Composable private fun RequestCard(u:Person,busy:Boolean,onRespond:(Boolean)->Unit){
+    val p=LocalPalette.current;val name=u.label
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(p.surface).heightIn(min=72.dp).padding(horizontal=12.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically){
+        InitialAvatar(name,46.dp);Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)){Label(name,17.sp,FontWeight.SemiBold,lines=1);Label(if(u.outgoing)"Request sent" else "Wants to connect",14.sp,FontWeight.Normal,p.muted,lines=2)}
+        Spacer(Modifier.width(8.dp))
+        if(u.outgoing)TextAction("Cancel",p.muted,enabled=!busy){onRespond(false)}
+        else{
+            RoundButton(Icons.Rounded.Close,"Decline $name",tint=p.muted,enabled=!busy){onRespond(false)}
+            Spacer(Modifier.width(8.dp))
+            PillButton("Accept",height=44.dp,textSize=15.sp,enabled=!busy){onRespond(true)}
         }
     }
 }
-@Composable private fun SectionTitle(text:String){Label(text,20.sp,FontWeight.Bold,modifier=Modifier.padding(top=28.dp,bottom=2.dp).semantics{heading()})}
-@Composable private fun BigAction(text:String,icon:ImageVector,modifier:Modifier,onClick:()->Unit){
+
+/** The main screen: a large tile per contact, whoever you talked to last first. */
+@Composable internal fun HomeScreen(username:String,userId:String,people:List<Person>,missed:Int,notice:String,busy:Boolean,
+    onDismissNotice:()->Unit,onSettings:()->Unit,onNewCall:()->Unit,onAdd:()->Unit,onHistory:()->Unit,
+    onCall:(Person,Boolean)->Unit,update:@Composable ()->Unit={},onRespond:(Person,Boolean)->Unit,onOpen:(Person)->Unit,now:Long=System.currentTimeMillis()){
     val p=LocalPalette.current
-    Surface(onClick=onClick,shape=RoundedCornerShape(22.dp),color=p.surface,contentColor=p.ink,modifier=modifier.heightIn(min=84.dp)){
-        Column(Modifier.padding(horizontal=16.dp,vertical=14.dp)){
-            Icon(icon,null,Modifier.size(24.dp));Spacer(Modifier.height(10.dp));Label(text,16.sp,FontWeight.SemiBold)
+    var onlyMissed by rememberSaveable{mutableStateOf(false)}
+    val contacts=remember(people){Tiles.sort(people.filter{it.status=="accepted"})}
+    val requests=people.filter{it.status=="pending"}.sortedBy{it.outgoing}
+    val shown=if(onlyMissed)contacts.filter{it.last?.missed==true} else contacts
+    val whole:LazyGridItemSpanScope.()->GridItemSpan={GridItemSpan(maxLineSpan)}
+    Box(Modifier.fillMaxSize().background(p.background)){
+        LazyVerticalGrid(GridCells.Adaptive(136.dp),Modifier.fillMaxSize(),
+            contentPadding=WindowInsets.safeDrawing.add(WindowInsets(16.dp,10.dp,16.dp,112.dp)).asPaddingValues(),
+            horizontalArrangement=Arrangement.spacedBy(14.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+            item(key="top",span=whole){
+                Column{
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                        Surface(onClick=onSettings,shape=CircleShape,color=Color.Transparent,modifier=Modifier.size(44.dp).semantics{contentDescription="Settings and your account"}){
+                            Box(contentAlignment=Alignment.Center){
+                                if(username.isEmpty())Icon(Icons.Outlined.Settings,null,tint=p.muted) else PersonAvatar(userId,username,44.dp)
+                            }
+                        }
+                        Label("CaraTiempo",19.sp,FontWeight.Bold,modifier=Modifier.weight(1f).semantics{heading()},lines=1,align=TextAlign.Center)
+                        FilterButton(onlyMissed,missed,{onlyMissed=it},onHistory)
+                    }
+                    update()
+                    if(notice.isNotEmpty()){Spacer(Modifier.height(14.dp));Notice(notice,onDismiss=onDismissNotice)}
+                }
+            }
+            items(requests,key={"r"+it.id},span={GridItemSpan(maxLineSpan)}){u->RequestCard(u,busy){onRespond(u,it)}}
+            items(shown,key={"c"+it.id}){u->Tile(u,now,!busy,{onOpen(u)}){onCall(u,it)}}
+            if(shown.isEmpty()&&username.isNotEmpty())item(key="empty",span=whole){
+                val none=onlyMissed&&contacts.isNotEmpty()
+                Column(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=64.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                    Box(Modifier.size(92.dp).clip(CircleShape).background(p.surface),contentAlignment=Alignment.Center){Icon(if(none)CallIcons.Missed else CallIcons.People,null,Modifier.size(40.dp),tint=p.accent)}
+                    Spacer(Modifier.height(20.dp))
+                    Label(if(none)"No missed calls" else "Add a contact to start calling",21.sp,FontWeight.Bold,align=TextAlign.Center)
+                    Spacer(Modifier.height(6.dp))
+                    Label(if(none)"You're all caught up." else "Add a friend by username. You can call each other once they accept.",16.sp,FontWeight.Normal,p.muted,align=TextAlign.Center)
+                    if(!none){Spacer(Modifier.height(20.dp));PillButton("Add contact",icon=Icons.Outlined.PersonAdd,onClick=onAdd)}
+                }
+            }
+        }
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(0f to p.background.copy(alpha=0f),.78f to p.background))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom+WindowInsetsSides.Horizontal)).padding(top=34.dp,bottom=16.dp),contentAlignment=Alignment.Center){
+            PillButton("New call",icon=Icons.Rounded.Videocam,height=54.dp,textSize=17.sp,onClick=onNewCall)
+        }
+    }
+}
+@Composable private fun FilterButton(onlyMissed:Boolean,missed:Int,onFilter:(Boolean)->Unit,onHistory:()->Unit){
+    val p=LocalPalette.current
+    var open by remember{mutableStateOf(false)}
+    Box{
+        RoundButton(CallIcons.Filter,if(missed>0)"Filter calls, $missed missed" else "Filter calls",container=if(onlyMissed)Blue else p.button,tint=if(onlyMissed)Color.White else p.ink){open=true}
+        if(missed>0)Box(Modifier.align(Alignment.TopEnd).offset(x=3.dp,y=(-3).dp).defaultMinSize(19.dp,19.dp).clip(CircleShape).background(EndRed).padding(horizontal=5.dp).clearAndSetSemantics{},contentAlignment=Alignment.Center){
+            Label(if(missed>9)"9+" else "$missed",11.sp,FontWeight.Bold,Color.White)
+        }
+        DropdownMenu(open,{open=false},Modifier.widthIn(min=232.dp),shape=RoundedCornerShape(22.dp),containerColor=if(p.dark)Color(0xFF162136) else Color.White){
+            listOf(false to "Everyone",true to "Missed calls").forEach{(value,text)->
+                val on=onlyMissed==value
+                DropdownMenuItem({Label(text,16.sp,FontWeight.SemiBold)},{open=false;onFilter(value)},Modifier.semantics{selected=on},
+                    leadingIcon={if(on)Icon(Icons.Rounded.Check,null,tint=p.accent)})
+            }
+            HorizontalDivider(Modifier.padding(vertical=4.dp),color=p.line)
+            DropdownMenuItem({Label("Call history",16.sp,FontWeight.SemiBold)},{open=false;onHistory()},leadingIcon={Icon(CallIcons.Recents,null,tint=p.muted)})
         }
     }
 }
@@ -215,12 +261,6 @@ import androidx.compose.ui.unit.sp
         }
     }
 }
-@Composable private fun SheetTitle(text:String,onClose:()->Unit){
-    Row(verticalAlignment=Alignment.CenterVertically){
-        Label(text,26.sp,FontWeight.ExtraBold,modifier=Modifier.weight(1f).semantics{heading()})
-        RoundButton(Icons.Rounded.Close,"Close",tint=LocalPalette.current.muted,onClick=onClose)
-    }
-}
 @Composable private fun Fact(icon:ImageVector,text:String){
     Row(Modifier.heightIn(min=44.dp),verticalAlignment=Alignment.CenterVertically){
         Icon(icon,null,Modifier.size(24.dp),tint=LocalPalette.current.accent);Spacer(Modifier.width(14.dp));Label(text,16.sp)
@@ -250,24 +290,5 @@ import androidx.compose.ui.unit.sp
             }
         }
         if(message.isNotEmpty())Label(message,15.sp,color=p.muted,modifier=Modifier.padding(top=12.dp))
-    }
-}
-
-@Composable internal fun ContactSheet(person:Person,onClose:()->Unit,onCall:(Boolean)->Unit,onRemove:()->Unit){
-    val p=LocalPalette.current
-    val name=person.label
-    Column(Modifier.fillMaxWidth().padding(start=22.dp,end=22.dp,top=22.dp,bottom=16.dp)){
-        Row(verticalAlignment=Alignment.CenterVertically){
-            InitialAvatar(name,64.dp);Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)){Label(name,24.sp,FontWeight.ExtraBold,lines=1,modifier=Modifier.semantics{heading()});Label("@"+person.username,15.sp,color=p.muted,lines=1)}
-            RoundButton(Icons.Rounded.Close,"Close",tint=p.muted,onClick=onClose)
-        }
-        Spacer(Modifier.height(22.dp))
-        Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
-            PillButton("Voice",Modifier.weight(1f),Icons.Rounded.Call,p.button,p.ink){onCall(false)}
-            PillButton("Video",Modifier.weight(1f),Icons.Rounded.Videocam){onCall(true)}
-        }
-        Spacer(Modifier.height(8.dp))
-        TextAction("Remove contact",p.danger,Modifier.fillMaxWidth(),onClick=onRemove)
     }
 }

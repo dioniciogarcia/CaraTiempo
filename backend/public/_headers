@@ -14,7 +14,7 @@
   Cache-Control: no-cache
 /accounts.html
   Cache-Control: no-store
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'
 /accounts-web.js
   Cache-Control: no-cache
 /accounts.css
@@ -25,7 +25,7 @@
 
 /accounts
   Cache-Control: no-store
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'
 /home-route.js
   Cache-Control: no-cache
 /manifest.json
@@ -62,4 +62,8 @@
 /av-sync.js
   Cache-Control: no-cache
 /recents.js
+  Cache-Control: no-cache
+/home.js
+  Cache-Control: no-cache
+/photos.js
   Cache-Control: no-cache

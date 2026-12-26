@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.sp
 internal fun shortName(q:Quality)=when(q){Quality.SAVER->"Saver";Quality.BALANCED->"Medium";Quality.HD->"High";Quality.MAX->"Max"}
 
 @Composable internal fun SettingsScreen(username:String,alias:String,devices:List<Device>,wifi:Quality,mobile:Quality,roomSaved:Boolean,busy:Boolean,notice:String,
-    onDismissNotice:()->Unit,onClose:()->Unit,onSignOut:()->Unit,onRemoveDevice:(Device)->Unit,onQuality:(Boolean,Quality)->Unit,onForgetRoom:()->Unit,onMicTest:()->Unit,systemEcho:Boolean,onSystemEcho:(Boolean)->Unit,notifications:@Composable ()->Unit,updates:@Composable ()->Unit){
+    onDismissNotice:()->Unit,onClose:()->Unit,onSignOut:()->Unit,onRemoveDevice:(Device)->Unit,onQuality:(Boolean,Quality)->Unit,onForgetRoom:()->Unit,onMicTest:()->Unit,systemEcho:Boolean,onSystemEcho:(Boolean)->Unit,notifications:@Composable ()->Unit,userId:String="",hasPhoto:Boolean=false,onPhoto:()->Unit={},onRemovePhoto:()->Unit={},updates:@Composable ()->Unit){
     val p=LocalPalette.current
     Column(Modifier.fillMaxSize().background(p.background).verticalScroll(rememberScrollState()).safeDrawingPadding().padding(start=20.dp,end=20.dp,top=10.dp,bottom=24.dp),
         verticalArrangement=Arrangement.spacedBy(14.dp)){
@@ -47,9 +47,15 @@ internal fun shortName(q:Quality)=when(q){Quality.SAVER->"Saver";Quality.BALANCE
         if(notice.isNotEmpty())Notice(notice,onDismiss=onDismissNotice)
         if(username.isNotEmpty())Group{
             Row(Modifier.heightIn(min=84.dp),verticalAlignment=Alignment.CenterVertically){
-                InitialAvatar(username,52.dp);Spacer(Modifier.width(14.dp))
+                PersonAvatar(userId,username,52.dp);Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)){Label(alias.ifBlank{displayName(username)},19.sp,FontWeight.Bold,lines=1);Label("@$username",14.sp,color=p.muted,lines=1)}
                 TextAction("Sign out",p.danger,enabled=!busy,onClick=onSignOut)
+            }
+            HorizontalDivider(color=p.line)
+            Label("Your contacts see your photo.",14.sp,FontWeight.Normal,p.muted,Modifier.padding(top=12.dp))
+            Row(Modifier.offset(x=(-8).dp).padding(bottom=4.dp)){
+                TextAction(if(hasPhoto)"Change photo" else "Add photo",enabled=!busy,onClick=onPhoto)
+                if(hasPhoto)TextAction("Remove photo",p.muted,enabled=!busy,onClick=onRemovePhoto)
             }
         }
         Group{

@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,6 +54,15 @@ class MainActivity:CallHost(){
     override fun report(message:String){problem.value=message}
     override fun onStart(){super.onStart();IncomingCalls.setAppVisible(this,true)}
     override fun onStop(){IncomingCalls.setAppVisible(this,false);super.onStop()}
+    /** Whose photo is being chosen: empty is your own, null is nobody. Kept if Android closes the app meanwhile. */
+    private var photoFor:String?=null
+    private val picked=mutableStateOf<Pair<String,Uri>?>(null)
+    private val photoPicker=registerForActivityResult(ActivityResultContracts.PickVisualMedia()){uri->
+        val id=photoFor;photoFor=null
+        if(uri!=null&&id!=null)picked.value=id to uri
+    }
+    private fun choosePhoto(id:String){photoFor=id;runCatching{photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))}.onFailure{photoFor=null;report("This phone could not open your photos.")}}
+    override fun onSaveInstanceState(outState:Bundle){super.onSaveInstanceState(outState);outState.putString("photoFor",photoFor)}
     private val notificationPermission=registerForActivityResult(ActivityResultContracts.RequestPermission()){
         CallNotifications.changed.value++
     }
@@ -78,6 +88,7 @@ class MainActivity:CallHost(){
     }
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
+        photoFor=savedInstanceState?.getString("photoFor")
         pip.value=isInPictureInPictureMode
         WindowCompat.setDecorFitsSystemWindows(window,false)
         window.statusBarColor=android.graphics.Color.TRANSPARENT
@@ -98,6 +109,7 @@ class MainActivity:CallHost(){
                 val scope=rememberCoroutineScope()
                 val account=remember{AccountState(applicationContext,scope)}
                 val dark=LocalPalette.current.dark
+                CompositionLocalProvider(LocalPhotos provides account.photos){
                 val alertChange by CallNotifications.changed.collectAsStateWithLifecycle()
                 var notificationStatus by remember{mutableStateOf("Checking…")}
                 var registered by remember{mutableStateOf(false)}
@@ -149,7 +161,8 @@ class MainActivity:CallHost(){
                 val update by Updates.step.collectAsStateWithLifecycle()
                 val question by Updates.question.collectAsStateWithLifecycle()
                 var sheet by remember{mutableStateOf(Sheet.NONE)}
-                var selected by remember{mutableStateOf<Person?>(null)}
+                var viewing by rememberSaveable{mutableStateOf("")}
+                val person=account.people.find{it.id==viewing&&it.status=="accepted"}
                 var removing by remember{mutableStateOf<Person?>(null)}
                 var roomPassword by remember{mutableStateOf(SecretStore.read(this@MainActivity))}
                 val incoming by IncomingCalls.current.collectAsStateWithLifecycle()
@@ -159,10 +172,18 @@ class MainActivity:CallHost(){
                 var entry by remember{mutableStateOf<CallGroup?>(null)}
                 var clearing by remember{mutableStateOf(false)}
                 var fullScreen by remember{mutableStateOf(CallNotifications.fullScreenAllowed(this@MainActivity))}
-                LaunchedEffect(openRecents.value){if(openRecents.value){openRecents.value=false;recentsOpen=true;settings=false;updating=false;sheet=Sheet.NONE}}
+                LaunchedEffect(openRecents.value){if(openRecents.value){openRecents.value=false;recentsOpen=true;viewing="";settings=false;updating=false;sheet=Sheet.NONE}}
+                LaunchedEffect(picked.value,account.token){
+                    val (id,uri)=picked.value?:return@LaunchedEffect
+                    if(account.token.isEmpty()){picked.value=null;return@LaunchedEffect}
+                    while(account.busy)delay(100)
+                    picked.value=null;account.setPhoto(id,uri)
+                }
+                // Also closes the page when the contact is removed on another device.
+                LaunchedEffect(account.people){if(viewing.isNotEmpty()&&account.people.isNotEmpty()&&person==null)viewing=""}
                 LaunchedEffect(problem.value){if(problem.value.isNotEmpty()){account.message=problem.value;problem.value=""}}
                 LaunchedEffect(owner){owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){fullScreen=CallNotifications.fullScreenAllowed(this@MainActivity)}}
-                LaunchedEffect(account.token){if(account.token.isEmpty()){recentsOpen=false;entry=null;clearing=false}}
+                LaunchedEffect(account.token){if(account.token.isEmpty()){recentsOpen=false;viewing="";entry=null;clearing=false}}
                 // Fetches only when Recents is open and something actually changed.
                 LaunchedEffect(recentsOpen,recents.revision,account.token,state.active){if(recentsOpen&&account.token.isNotEmpty()&&!state.active)recents.load()}
                 LaunchedEffect(recentsOpen,recents.missed,state.active,settings,owner){
@@ -174,7 +195,7 @@ class MainActivity:CallHost(){
                     onDispose{applyCallWindow(false)}
                 }
                 // Dark icons in the status bar only over the light contact and settings screens.
-                val lightBars=!dark&&!state.active&&ringing==null&&(updating||settings||!signedOut)
+                val lightBars=!dark&&!state.active&&ringing==null&&(updating||settings||(!signedOut&&person==null))
                 SideEffect{WindowCompat.getInsetsController(window,window.decorView).apply{isAppearanceLightStatusBars=lightBars;isAppearanceLightNavigationBars=lightBars}}
                 LaunchedEffect(account.token,state.active,owner){
                     if(!state.active)owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED){account.poll()}
@@ -239,6 +260,7 @@ class MainActivity:CallHost(){
                                 onSignOut={account.signOut()},onRemoveDevice={account.removeDevice(it)},
                                 onQuality={onWifi,q->Preferences.setQuality(this@MainActivity,onWifi,q);if(onWifi)wifi=q else mobile=q},
                                 onForgetRoom={SecretStore.clear(this@MainActivity);roomPassword=""},onMicTest={microphoneTest=true},systemEcho=systemEcho,onSystemEcho={Preferences.setSystemEcho(this@MainActivity,it);systemEcho=it},
+                                userId=account.userId,hasPhoto=account.photo.isNotEmpty(),onPhoto={choosePhoto("")},onRemovePhoto={account.removePhoto("")},
                                 notifications={if(account.token.isNotEmpty()){
                                     SettingRow(androidx.compose.material.icons.Icons.Outlined.Lock,"Account and security","Display name, password and recovery code",true){TextAction("Manage",onClick={security="manage"})}
                                     SettingRow(androidx.compose.material.icons.Icons.Outlined.Notifications,"Call notifications",notificationStatus,true){
@@ -269,13 +291,21 @@ class MainActivity:CallHost(){
                                 }}){UpdateRow(update,BuildConfig.VERSION_NAME,openUpdate)}
                         }
                         signedOut->SignInScreen(account.busy,notice,onSubmit={name,password,create->account.signIn(name,password,create){}},onModeChange=dismiss,onLink={sheet=Sheet.LINK},onSettings={settings=true},onRecover={security="reset"})
-                        else->HomeTabs(recentsOpen,recents.missed,{recentsOpen=it}){if(recentsOpen){
+                        person!=null->{
+                            BackHandler{viewing=""}
+                            var calls by remember(viewing){mutableStateOf<List<RecentCall>?>(null)}
+                            LaunchedEffect(viewing,recents.revision){account.callsWith(viewing)?.let{calls=it}}
+                            PersonScreen(person,calls,notice,account.busy,dismiss,onBack={viewing=""},onCall={video->account.call(person,video){start(it)}},
+                                onPhoto={choosePhoto(person.id)},onRemovePhoto={account.removePhoto(person.id)},onRemove={removing=person})
+                        }
+                        recentsOpen->{
                             BackHandler{recentsOpen=false}
-                            RecentsScreen(recents,account.username,if(entry==null)notice else "",dismiss,account.people.filter{it.status=="accepted"}.map{it.id}.toSet(),!account.busy,
-                                onSettings={settings=true},onOpen={entry=it},onClear={clearing=true},onCall={group,video->account.call(group.person,video){start(it)}})
-                        }else HomeScreen(account.username,account.people,if(sheet==Sheet.ADD)"" else notice,account.busy,dismiss,onSettings={settings=true},onLink={sheet=Sheet.LINK},
+                            RecentsScreen(recents,if(entry==null)notice else "",dismiss,account.people.filter{it.status=="accepted"}.map{it.id}.toSet(),!account.busy,
+                                onBack={recentsOpen=false},onOpen={entry=it},onClear={clearing=true},onCall={group,video->account.call(group.person,video){start(it)}})
+                        }
+                        else->HomeScreen(account.username,account.userId,account.people,recents.missed,if(sheet==Sheet.ADD)"" else notice,account.busy,dismiss,onSettings={settings=true},onNewCall={sheet=Sheet.NEW},onHistory={recentsOpen=true},
                             onAdd={account.clearSearch();sheet=Sheet.ADD},onCall={person,video->account.call(person,video){start(it)}},update={UpdateBanner(update,openUpdate)},
-                            onRespond={person,accept->account.respond(person,accept)},onOpen={selected=it;sheet=Sheet.CONTACT})}
+                            onRespond={person,accept->account.respond(person,accept)},onOpen={dismiss();viewing=it.id})
                     }
                 }
                 if(security.isNotEmpty()&&!state.active&&ringing==null)SecurityDialog(account.token,account.alias,security=="reset",onClose={security=""},onSaved={
@@ -289,8 +319,8 @@ class MainActivity:CallHost(){
                         if(keep)SecretStore.save(this@MainActivity,password) else SecretStore.clear(this@MainActivity)
                         roomPassword=if(keep)password else ""
                         start(CallLaunch(password,video))
-                    }else if(sheet==Sheet.CONTACT)selected?.let{person->
-                        ContactSheet(person,{sheet=Sheet.NONE},{video->sheet=Sheet.NONE;account.call(person,video){start(it)}}){sheet=Sheet.NONE;removing=person}
+                    }else if(sheet==Sheet.NEW)NewCallSheet(account.people.filter{it.status=="accepted"},account.busy,{sheet=Sheet.NONE},onLink={sheet=Sheet.LINK},onAdd={account.clearSearch();sheet=Sheet.ADD}){who,video->
+                        sheet=Sheet.NONE;account.call(who,video){start(it)}
                     }else AddSheet(account.results,account.message,account.busy,{account.clearSearch();sheet=Sheet.NONE},{account.search(it)},{account.addFriend(it)})
                 }
                 entry?.let{group->
@@ -309,8 +339,9 @@ class MainActivity:CallHost(){
                         confirmButton={TextAction("Remove",LocalPalette.current.danger){removing=null;account.respond(person,false)}},
                         dismissButton={TextAction("Cancel"){removing=null}})
                 }
+                }
             }
         }
     }
 }
-private enum class Sheet{NONE,LINK,ADD,CONTACT}
+private enum class Sheet{NONE,LINK,ADD,NEW}

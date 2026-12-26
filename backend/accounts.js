@@ -7,6 +7,8 @@ export const RING_LIFE=90*1000;
 const JOIN_LIFE=60*1000, IDLE_LIFE=120*1000, HISTORY_KEEP=2000, HISTORY_PAGE=30;
 // A ringing call is announced again a few times, because a notification only sounds once.
 const RING_EVERY=10000, RING_TIMES=4, LISTENING=7000, SESSION_LIFE=30*DAY;
+// Photos arrive already reduced by the app or the website; this is only the ceiling.
+export const PHOTO_MAX=400*1024;
 const PUSH_SUBJECT='https://private-voice-room.dioniciogarcia.workers.dev';
 const encoder=new TextEncoder();
 const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
@@ -28,6 +30,14 @@ async function passwordHash(password,salt,pepper){
   const key=await crypto.subtle.importKey('raw',pre,'PBKDF2',false,['deriveBits']);
   return hex(await crypto.subtle.deriveBits({name:'PBKDF2',salt:encoder.encode(salt),iterations:100000,hash:'SHA-256'},key,256));
 }
+// Reads at most `limit` bytes; null means the request was larger.
+async function readBody(req,limit){
+  const reader=req.body.getReader(),parts=[];let size=0;
+  while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit){await reader.cancel();return null}parts.push(value)}
+  const bytes=new Uint8Array(size);let offset=0;for(const part of parts){bytes.set(part,offset);offset+=part.byteLength}
+  return bytes;
+}
+const bearer=req=>req.headers.get('Authorization')?.replace(/^Bearer /,'');
 function equal(a,b){let d=a.length^b.length;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^(b.charCodeAt(i)||0);return d===0}
 export class Accounts {
   constructor(ctx,env){
@@ -51,7 +61,10 @@ export class Accounts {
       "CREATE TABLE IF NOT EXISTS call_state (id TEXT PRIMARY KEY, device TEXT NOT NULL DEFAULT '', connected INTEGER NOT NULL DEFAULT 0, idle INTEGER NOT NULL DEFAULT 0, logged INTEGER NOT NULL DEFAULT 0)",
       'CREATE TABLE IF NOT EXISTS recovery_codes (user_id TEXT PRIMARY KEY, hash TEXT NOT NULL)',
       'CREATE TABLE IF NOT EXISTS account_profiles (user_id TEXT PRIMARY KEY, display_name TEXT NOT NULL)',
-      'CREATE TABLE IF NOT EXISTS history_rev (user_id TEXT PRIMARY KEY, rev INTEGER NOT NULL)'
+      'CREATE TABLE IF NOT EXISTS history_rev (user_id TEXT PRIMARY KEY, rev INTEGER NOT NULL)',
+      // owner chose this picture of subject. Your own photo has the same id twice and your contacts see it;
+      // a photo you choose for a contact is only for you.
+      'CREATE TABLE IF NOT EXISTS photos (owner TEXT NOT NULL, subject TEXT NOT NULL, version TEXT NOT NULL, data BLOB NOT NULL, PRIMARY KEY(owner,subject))'
     ])this.sql.exec(s);
     this.historyTables();
     // Which devices are showing Contacts right now; they ring by themselves.
@@ -62,6 +75,7 @@ export class Accounts {
     const fresh=!this.row("SELECT name FROM sqlite_master WHERE type='table' AND name='history'");
     this.run('CREATE TABLE IF NOT EXISTS history (user_id TEXT NOT NULL, call_id TEXT NOT NULL, peer_id TEXT NOT NULL, outgoing INTEGER NOT NULL, video INTEGER NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL, connected INTEGER NOT NULL DEFAULT 0, ended INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id,call_id))');
     this.run('CREATE INDEX IF NOT EXISTS history_recent ON history(user_id,created DESC,call_id DESC)');
+    this.run('CREATE INDEX IF NOT EXISTS history_peer ON history(user_id,peer_id,created DESC,call_id DESC)');
     this.run("CREATE INDEX IF NOT EXISTS history_missed ON history(user_id,created DESC,call_id DESC) WHERE outgoing=0 AND status='missed'");
     // Missed calls were already kept before Recents existed; start with those.
     if(fresh)this.run("INSERT OR IGNORE INTO history(user_id,call_id,peer_id,outgoing,video,status,created) SELECT callee,id,caller,0,video,'missed',created FROM missed");
@@ -80,6 +94,30 @@ export class Accounts {
     return this.row('SELECT s.*,u.username FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.hash=? AND s.expires>?',h,Date.now())||null;
   }
   profile(id){return this.row('SELECT display_name FROM account_profiles WHERE user_id=?',id)?.display_name||''}
+  // The photo `viewer` sees for `subject`: the one they chose, otherwise the person's own.
+  photo(viewer,subject,fields='owner,version'){
+    return this.row('SELECT '+fields+' FROM photos WHERE owner=? AND subject=?',viewer,subject)||this.row('SELECT '+fields+' FROM photos WHERE owner=? AND subject=?',subject,subject)||null;
+  }
+  photoOf(viewer,subject){const p=this.photo(viewer,subject);return {photo:p?.version||'',photoMine:p?.owner===viewer}}
+  // A JPEG of yourself, or of an accepted contact. Nothing is read until the session is checked.
+  async savePhoto(req){
+    const s=await this.auth(bearer(req));if(!s)return error('Sign in again',401);
+    const id=s.user_id,subject=new URL(req.url).searchParams.get('id')||id;
+    if(!uuid(subject)||(subject!==id&&this.relationship(id,subject)?.status!=='accepted'))return error('Only you and your contacts can have a photo',403);
+    if(!this.rate('photo:'+id,60,3600000))return error('Too many attempts. Try again later.',429);
+    const bytes=req.body&&await readBody(req,PHOTO_MAX);
+    if(bytes===null)return error('That photo is too large',413);
+    if(!bytes||bytes.length<100||bytes[0]!==0xff||bytes[1]!==0xd8||bytes[2]!==0xff)return error('Choose a JPEG photo');
+    // The contact may have been removed while the photo was arriving.
+    if(subject!==id&&this.relationship(id,subject)?.status!=='accepted')return error('Only you and your contacts can have a photo',403);
+    const version=random().slice(0,16);
+    this.run('INSERT OR REPLACE INTO photos VALUES(?,?,?,?)',id,subject,version,bytes);
+    return json({ok:true,photo:version});
+  }
+  lastCall(user,peer){
+    const h=this.row('SELECT video,outgoing,status,created FROM history WHERE user_id=? AND peer_id=? ORDER BY created DESC,call_id DESC LIMIT 1',user,peer);
+    return h?{video:!!h.video,outgoing:!!h.outgoing,status:h.status,created:h.created}:null;
+  }
   revokeOthers(id,keep=''){
     for(const table of ['sessions','push_subs','fcm_subs'])this.run('DELETE FROM '+table+' WHERE user_id=? AND device_id<>?',id,keep);
   }
@@ -229,12 +267,11 @@ export class Accounts {
     const path=new URL(req.url).pathname, method=req.method, now=Date.now();
     if(method!=='GET'&&method!=='POST')return error('Method not allowed',405);
     if(!this.env.ACCOUNT_PEPPER||this.env.ACCOUNT_PEPPER.length<32)return error('Accounts are not configured',503);
+    if(path==='/api/photo'&&method==='POST')return this.savePhoto(req);
     let body={};
     if(method==='POST'){
       if(!req.body)return error('Invalid request');
-      const reader=req.body.getReader(),parts=[];let size=0;
-      while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>8192){await reader.cancel();return error('Request too large',413)}parts.push(value)}
-      const bytes=new Uint8Array(size);let offset=0;for(const part of parts){bytes.set(part,offset);offset+=part.byteLength}
+      const bytes=await readBody(req,8192);if(!bytes)return error('Request too large',413);
       const raw=new TextDecoder().decode(bytes);
       try{body=JSON.parse(raw)}catch{return error('Invalid JSON')}
       if(!body||Array.isArray(body)||typeof body!=='object')return error('Invalid request');
@@ -316,13 +353,13 @@ export class Accounts {
       this.revokeOthers(user.id);
       return json({ok:true});
     }
-    const s=await this.auth(req.headers.get('Authorization')?.replace(/^Bearer /,''));
+    const s=await this.auth(bearer(req));
     if(!s)return error('Sign in again',401);
     const id=s.user_id;
     // Using the app keeps you signed in; only a month without opening it signs you out.
     if(s.expires<now+SESSION_LIFE-DAY)this.run('UPDATE sessions SET expires=? WHERE hash=?',now+SESSION_LIFE,s.hash);
     if(!this.rate('user:'+id,180,60000))return error('Too many requests',429);
-    if(path==='/api/me'&&method==='GET')return json({id,username:s.username,displayName:this.profile(id)});
+    if(path==='/api/me'&&method==='GET')return json({id,username:s.username,displayName:this.profile(id),photo:this.photo(id,id)?.version||''});
     if(path==='/api/profile'&&method==='POST'){
       const name=typeof body.displayName==='string'?body.displayName.trim().normalize('NFC'):null;
       if(name===null||name.length>48||/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(name))return error('Display name must be 48 characters or fewer.');
@@ -330,6 +367,18 @@ export class Accounts {
       else this.run('DELETE FROM account_profiles WHERE user_id=?',id);
       for(const peer of this.rows('SELECT CASE WHEN a=? THEN b ELSE a END AS id FROM friends WHERE a=? OR b=?',id,id,id))this.bump(peer.id);
       this.bump(id);return json({ok:true,displayName:name});
+    }
+    if(path==='/api/photo'&&method==='GET'){
+      const subject=new URL(req.url).searchParams.get('id')||id;
+      if(!uuid(subject)||(subject!==id&&this.relationship(id,subject)?.status!=='accepted'))return error('Photo unavailable',404);
+      const found=this.photo(id,subject,'version,data');if(!found)return error('Photo unavailable',404);
+      // The address carries the version, so a browser may keep it, but only for this session.
+      return new Response(found.data,{headers:{'Content-Type':'image/jpeg','Cache-Control':'private, max-age=604800','Vary':'Authorization','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'"}});
+    }
+    if(path==='/api/photo/remove'&&method==='POST'){
+      const subject=body.id===undefined?id:body.id;if(!uuid(subject))return error('Invalid contact');
+      this.run('DELETE FROM photos WHERE owner=? AND subject=?',id,subject);
+      return json({ok:true,...this.photoOf(id,subject===id||this.relationship(id,subject)?.status==='accepted'?subject:id)});
     }
     if(path==='/api/security'&&method==='GET')return json({recovery:!!this.row('SELECT hash FROM recovery_codes WHERE user_id=?',id)});
     if((path==='/api/password/change'||path==='/api/recovery/create')&&method==='POST'){
@@ -354,7 +403,9 @@ export class Accounts {
       return json({users:this.rows('SELECT id,username FROM users WHERE username=? AND id<>?',name,id).map(u=>{const f=this.relationship(id,u.id);return {...u,displayName:this.profile(u.id),status:f?.status||'none',outgoing:f?.requester===id}})});
     }
     if(path==='/api/friends'&&method==='GET'){
-      return json({friends:this.rows('SELECT u.id,u.username,p.display_name,f.status,f.requester FROM friends f JOIN users u ON u.id=CASE WHEN f.a=? THEN f.b ELSE f.a END LEFT JOIN account_profiles p ON p.user_id=u.id WHERE f.a=? OR f.b=? ORDER BY u.username',id,id,id).map(u=>({id:u.id,username:u.username,displayName:u.display_name||'',status:u.status,outgoing:u.requester===id}))});
+      return json({friends:this.rows('SELECT u.id,u.username,p.display_name,f.status,f.requester FROM friends f JOIN users u ON u.id=CASE WHEN f.a=? THEN f.b ELSE f.a END LEFT JOIN account_profiles p ON p.user_id=u.id WHERE f.a=? OR f.b=? ORDER BY u.username',id,id,id).map(u=>({id:u.id,username:u.username,displayName:u.display_name||'',status:u.status,outgoing:u.requester===id,
+        // Older apps ignore these. `photo` changes whenever the picture does; `photoMine` means this person chose it.
+        ...(u.status==='accepted'?this.photoOf(id,u.id):{}),...(u.status==='accepted'?{last:this.lastCall(id,u.id)}:{})}))});
     }
     if(path==='/api/friends/request'&&method==='POST'){
       const other=body.id;if(!uuid(other)||other===id||!this.row('SELECT id FROM users WHERE id=?',other))return error('User not found',404);
@@ -367,7 +418,10 @@ export class Accounts {
       const other=body.id;if(!uuid(other))return error('Invalid contact');
       const f=this.relationship(id,other);if(!f)return error('Request not found',404);
       if(body.action==='accept'&&f.status==='pending'&&f.requester!==id)this.run("UPDATE friends SET status='accepted' WHERE a=? AND b=?",f.a,f.b);
-      else if(body.action==='remove')this.run('DELETE FROM friends WHERE a=? AND b=?',f.a,f.b);
+      else if(body.action==='remove'){
+        this.run('DELETE FROM friends WHERE a=? AND b=?',f.a,f.b);
+        this.run('DELETE FROM photos WHERE (owner=? AND subject=?) OR (owner=? AND subject=?)',f.a,f.b,f.b,f.a);
+      }
       else return error('Action unavailable',403);
       return json({ok:true});
     }
@@ -416,8 +470,9 @@ export class Accounts {
       const limit=Math.min(50,Math.max(1,Number.parseInt(query.get('limit'),10)||HISTORY_PAGE));
       const cursor=/^(\d{1,16})_([0-9a-f-]{36})$/i.exec(query.get('before')||'');
       if(query.get('before')&&!cursor)return error('Invalid page');
+      const peer=query.get('peer');if(peer&&!uuid(peer))return error('Invalid contact');
       const from=cursor?[Number(cursor[1]),Number(cursor[1]),cursor[2]]:[];
-      const found=this.rows('SELECT h.*,u.username,p.display_name FROM history h JOIN users u ON u.id=h.peer_id LEFT JOIN account_profiles p ON p.user_id=u.id WHERE h.user_id=?'+only+(cursor?' AND h.created<=? AND (h.created<? OR h.call_id<?)':'')+' ORDER BY h.created DESC,h.call_id DESC LIMIT ?',id,...from,limit+1);
+      const found=this.rows('SELECT h.*,u.username,p.display_name FROM history h JOIN users u ON u.id=h.peer_id LEFT JOIN account_profiles p ON p.user_id=u.id WHERE h.user_id=?'+(peer?' AND h.peer_id=?':'')+only+(cursor?' AND h.created<=? AND (h.created<? OR h.call_id<?)':'')+' ORDER BY h.created DESC,h.call_id DESC LIMIT ?',id,...(peer?[peer]:[]),...from,limit+1);
       const page=found.slice(0,limit),last=page.at(-1);
       return json({calls:page.map(h=>({id:h.call_id,userId:h.peer_id,username:h.username,displayName:h.display_name||'',video:!!h.video,outgoing:!!h.outgoing,status:h.status,created:h.created,connected:h.connected,ended:h.ended,duration:h.connected?Math.max(0,Math.round((h.ended-h.connected)/1000)):0})),
         next:found.length>limit?last.created+'_'+last.call_id:null,rev:this.rev(id)});

@@ -1,4 +1,4 @@
-// The PC layout: contacts on the left, the chosen contact on the right. Display only.
+// The PC layout: call history on the left, the contacts on the right. Display only.
 // Phones never use any of this; desk.css shows it in wide windows.
 import {setOutput} from './output.js';
 export const desk=matchMedia('(min-width:1000px) and (min-height:501px)');
@@ -10,6 +10,7 @@ const save=(k,v)=>{try{localStorage.setItem('vr2.'+k,JSON.stringify(v))}catch{}}
 function place(){
  const home=desk.matches?$('addSlot'):$('add');
  for(const id of ['search','results'])home.append($(id));
+ (desk.matches?$('wall'):$('friendsHome')).append($('friends'));
 }
 place();desk.addEventListener('change',place);
 

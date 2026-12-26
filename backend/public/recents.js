@@ -1,4 +1,4 @@
-// Recents: the call history kept with the account. Phones show it as the second tab, a PC in the sidebar.
+// Recents: the call history kept with the account. Phones open it from the filter menu, a PC keeps it in the sidebar.
 import {openSheet,closeSheet} from './sheets.js?v=90';
 const $=id=>document.getElementById(id);
 export const recentsText={
@@ -36,15 +36,16 @@ export function dayTitle(time,t,lang,now=Date.now()){
  return text.charAt(0).toUpperCase()+text.slice(1);
 }
 
-export function createRecents({api,action,t,lang,nameOf,avatarFor,iconButton,button,ask,startCall,contacts,signedIn,onTab}){
+export function createRecents({api,action,t,lang,nameOf,avatarFor,iconButton,button,ask,startCall,contacts,signedIn,onTab,desk}){
  let calls=[],next=null,only=false,loaded=false,revision=-1,shown=-1,missed=0,tab='contacts',run=0,open=null;
+ const visible=()=>desk.matches||tab==='recents';
  const icon=(name,extra='')=>{const e=document.createElement('span');e.className='icon '+name+' '+extra;e.setAttribute('aria-hidden','true');return e};
  const arrow=c=>isMissed(c)?icon('i-miss','is-missed'):icon(c.outgoing?'i-out':'i-in');
  const clock=time=>new Date(time).toLocaleTimeString(lang(),{hour:'numeric',minute:'2-digit'});
  const callable=c=>contacts().some(u=>u.id===c.userId);
  function badge(){
   const e=$('recentsBadge');e.hidden=!missed;e.textContent=missed>9?'9+':missed;
-  $('tabRecents').setAttribute('aria-label',t('recents')+(missed?', '+missed+' '+t('missedCount'):''));
+  $('filterBtn').setAttribute('aria-label',t('filter')+(missed?', '+missed+' '+t('missedCount'):''));
  }
  function row(group){
   const c=group[0],name=c.displayName||nameOf(c.username),e=document.createElement('article');e.className='contact recent';
@@ -55,7 +56,7 @@ export function createRecents({api,action,t,lang,nameOf,avatarFor,iconButton,but
   sub.append(arrow(c),icon(c.video?'i-video':'i-call'),words);time.textContent=clock(c.created);time.dateTime=new Date(c.created).toISOString();
   title.append(h,sub);body.append(title,time);
   if(callable(c))body.append(iconButton(c.video?'i-video':'i-call',t(c.video?'videoCallName':'callName')+' '+name,()=>startCall({id:c.userId,username:c.username,displayName:c.displayName},c.video)));
-  e.append(avatarFor(name),body);return e;
+  e.append(avatarFor(name,c.userId),body);return e;
  }
  function render(){
   const list=$('recentsList');list.replaceChildren();
@@ -79,34 +80,34 @@ export function createRecents({api,action,t,lang,nameOf,avatarFor,iconButton,but
   calls=more?[...calls,...page.calls.filter(c=>!seen.has(c.id))]:page.calls;next=page.next;loaded=true;shown=wanted;render();
  }
  // Opening the list is what "seen" means; the count then clears on the person's other devices too.
- function seen(){if(missed&&tab==='recents'&&document.visibilityState==='visible'){missed=0;badge();api('missed/clear',{}).catch(()=>{})}}
+ function seen(){if(missed&&visible()&&document.visibilityState==='visible'){missed=0;badge();api('missed/clear',{}).catch(()=>{})}}
  // Every answer about incoming calls carries a revision number, so the history itself is only fetched after a change.
  async function sync(result){
   revision=result.history??0;missed=result.missed??0;badge();
-  if(tab!=='recents')return;
+  if(!visible())return;
   seen();if(shown!==revision)await load();
  }
  function select(name){
   tab=name;document.body.dataset.tab=name;
-  for(const [id,value] of [['tabContacts','contacts'],['tabRecents','recents']]){if(value===name)$(id).setAttribute('aria-current','page');else $(id).removeAttribute('aria-current')}
-  $('friends').hidden=name!=='contacts';$('recents').hidden=name!=='recents';onTab(name);
-  if(name==='recents'&&signedIn()){window.scrollTo(0,0);seen();if(shown!==revision||!loaded)action(()=>load())}
+  $('friendsHome').hidden=name!=='contacts';$('recents').hidden=!visible();onTab(name);
+  if(visible()&&signedIn()){window.scrollTo(0,0);seen();if(shown!==revision||!loaded)action(()=>load())}
  }
  function details(group){
   open=group;const c=group[0],name=c.displayName||nameOf(c.username),can=callable(c);
-  $('recentAvatar').textContent=name.slice(0,1);$('recentName').textContent=name;$('recentUser').textContent='@'+c.username;
+  $('recentAvatar').replaceWith(Object.assign(avatarFor(name,c.userId),{id:'recentAvatar'}));$('recentName').textContent=name;$('recentUser').textContent='@'+c.username;
   $('recentCalls').hidden=!can;$('recentNote').hidden=can;$('recentNote').textContent=t('notCallable');
   const call=video=>{closeSheet('recentSheet');action(()=>startCall({id:c.userId,username:c.username,displayName:c.displayName},video))};
   $('recentVoice').onclick=()=>call(false);$('recentVideo').onclick=()=>call(true);
-  const list=$('recentRecords');list.replaceChildren(...group.map(r=>{
+  const list=$('recentRecords');list.replaceChildren(...group.map(r=>record(r,group.length>1)));
+  $('recentDelete').textContent=t(group.length>1?'deleteGroup':'deleteRecent');$('recentDelete').onclick=()=>action(()=>remove(group));
+  openSheet('recentSheet');
+ }
+ function record(r,removable=false){
    const e=document.createElement('li'),text=document.createElement('div'),h=document.createElement('strong'),p=document.createElement('p');
    h.textContent=t(kindOf(r)[1]+(r.video?'Video':'Voice'));if(isMissed(r))h.className='missed-mark';
    p.textContent=new Date(r.created).toLocaleString(lang(),{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'});
    text.append(h,p);if(r.duration){const d=document.createElement('p');d.textContent=t('talked')+' '+duration(r.duration,t);text.append(d)}
-   e.append(arrow(r),text);if(group.length>1)e.append(iconButton('i-delete',t('deleteOne'),()=>remove([r]),'quiet'));return e;
-  }));
-  $('recentDelete').textContent=t(group.length>1?'deleteGroup':'deleteRecent');$('recentDelete').onclick=()=>action(()=>remove(group));
-  openSheet('recentSheet');
+   e.append(arrow(r),text);if(removable)e.append(iconButton('i-delete',t('deleteOne'),()=>remove([r]),'quiet'));return e;
  }
  async function remove(gone){
   const ids=new Set(gone.map(c=>c.id));
@@ -116,7 +117,8 @@ export function createRecents({api,action,t,lang,nameOf,avatarFor,iconButton,but
  }
  $('recentsFilter').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const value=b.dataset.only==='1';if(value===only)return;only=value;calls=[];next=null;loaded=false;render();action(()=>load())});
  $('recentsClear').onclick=()=>ask(t('clearTitle'),t('clearText'),t('clearAll'),async()=>{await api('history/clear',{});run++;calls=[];next=null;loaded=true;render()});
- $('tabContacts').onclick=()=>select('contacts');$('tabRecents').onclick=()=>select('recents');
+ $('historyBack').onclick=()=>select('contacts');
+ desk.addEventListener('change',()=>select('contacts'));
  select('contacts');
- return {sync,render:()=>{badge();render()},select,reset(){run++;calls=[];next=null;only=false;loaded=false;revision=shown=-1;missed=0;open=null;badge();render();select('contacts')}};
+ return {sync,record,render:()=>{badge();render()},select,reset(){run++;calls=[];next=null;only=false;loaded=false;revision=shown=-1;missed=0;open=null;badge();render();select('contacts')}};
 }

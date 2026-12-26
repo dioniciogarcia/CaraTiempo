@@ -1,6 +1,6 @@
 // Optional development smoke test. Requires Playwright and Chromium.
 import {createRequire} from 'node:module';
-const {chromium}=createRequire(import.meta.url)('playwright');
+const {chromium}=createRequire(process.env.PLAYWRIGHT_FROM||import.meta.url)('playwright');
 import {Room} from '../worker.js';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';

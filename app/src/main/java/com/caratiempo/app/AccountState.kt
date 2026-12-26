@@ -1,6 +1,7 @@
 package com.caratiempo.app
 
 import android.content.Context
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,7 +11,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-internal data class Person(val id:String,val username:String,val status:String,val outgoing:Boolean=false,val alias:String=""){val label get()=alias.ifBlank{displayName(username)}}
+internal data class LastCall(val video:Boolean,val outgoing:Boolean,val status:String,val created:Long){val missed get()=!outgoing&&status=="missed"}
+/** [photo] is the version of the picture to show; [photoMine] means this person chose it for the contact. */
+internal data class Person(val id:String,val username:String,val status:String,val outgoing:Boolean=false,val alias:String="",val photo:String="",val photoMine:Boolean=false,val last:LastCall?=null){
+    val label get()=alias.ifBlank{displayName(username)}
+}
 internal data class Device(val id:String,val name:String,val platform:String,val current:Boolean)
 
 /** Everything the screens know about the signed-in account. Drawing code never talks to the server directly. */
@@ -18,6 +23,9 @@ internal class AccountState(private val context:Context,private val scope:Corout
     var token by mutableStateOf(SecretStore.read(context,"account_session"));private set
     var username by mutableStateOf("");private set
     var alias by mutableStateOf("");private set
+    var userId by mutableStateOf("");private set
+    var photo by mutableStateOf("");private set
+    val photos=PhotoStore(context){token}
     var people by mutableStateOf(emptyList<Person>());private set
     var results by mutableStateOf(emptyList<Person>());private set
     var devices by mutableStateOf(emptyList<Device>());private set
@@ -27,7 +35,7 @@ internal class AccountState(private val context:Context,private val scope:Corout
     val recents=RecentsState(scope,{token},::handle)
 
     private fun clear(){
-        SecretStore.clear(context,"account_session");IncomingCalls.clear(context);recents.reset();token="";username="";alias="";people=emptyList();results=emptyList();devices=emptyList()
+        SecretStore.clear(context,"account_session");IncomingCalls.clear(context);recents.reset();token="";photos.clear();username="";alias="";userId="";photo="";people=emptyList();results=emptyList();devices=emptyList()
     }
     private fun handle(e:Exception){
         if(e is AccountError&&e.status==401&&token.isNotEmpty())clear()
@@ -40,15 +48,31 @@ internal class AccountState(private val context:Context,private val scope:Corout
             try{block()}catch(e:CancellationException){throw e}catch(e:Exception){handle(e)}finally{busy=false}
         }
     }
-    private fun person(o:JSONObject)=Person(o.getString("id"),o.getString("username"),o.optString("status"),o.optBoolean("outgoing"),o.optString("displayName"))
+    private fun person(o:JSONObject)=Person(o.getString("id"),o.getString("username"),o.optString("status"),o.optBoolean("outgoing"),o.optString("displayName"),o.optString("photo"),o.optBoolean("photoMine"),
+        o.optJSONObject("last")?.let{LastCall(it.optBoolean("video"),it.optBoolean("outgoing"),it.optString("status"),it.optLong("created"))})
     internal suspend fun refresh(credential:String){
         val me=AccountApi.request("me",credential)
         val f=AccountApi.request("friends",credential).optJSONArray("friends").objects().map(::person)
         val c=AccountApi.request("calls",credential)
         val now=System.currentTimeMillis()
         val i=c.optJSONArray("calls").objects().map{Ringing(it.getString("id"),it.getString("username"),it.optInt("video")==1,now+RingRules.LIFE)}
-        if(token==credential){username=me.getString("username");alias=me.optString("displayName");people=f;recents.revision=c.optLong("history",-1);recents.missed=c.optInt("missed");IncomingCalls.sync(context,i)}
+        if(token==credential){username=me.getString("username");alias=me.optString("displayName");userId=me.optString("id");photo=me.optString("photo");people=f;showPhotos();recents.revision=c.optLong("history",-1);recents.missed=c.optInt("missed");IncomingCalls.sync(context,i)}
     }
+    private fun showPhotos(){
+        photos.versions=(people.associate{it.id to it.photo}+(userId to photo)).filterValues{it.isNotEmpty()}
+        photos.keep(photos.versions.values.toSet())
+    }
+    /** An empty [id] is your own photo, which your contacts see. */
+    fun setPhoto(id:String,uri:Uri)=action{
+        val jpeg=photos.reduce(context,uri)
+        try{AccountApi.request("photo"+if(id.isEmpty())"" else "?id=$id",token,jpeg=jpeg)}
+        catch(e:AccountError){throw if(e.status==404||e.status==413)AccountError("Photos need the newest CaraTiempo website. Update it first.",e.status) else e}
+        refresh(token)
+    }
+    fun removePhoto(id:String)=action{AccountApi.request("photo/remove",token,JSONObject().apply{if(id.isNotEmpty())put("id",id)});refresh(token)}
+    /** The latest calls with one person, or null when they could not be read. */
+    suspend fun callsWith(id:String):List<RecentCall>?=try{AccountApi.request("history?limit=4&peer=$id",token).optJSONArray("calls").objects().map(::recentCall).filter{it.person.id==id}}
+        catch(e:CancellationException){throw e}catch(_:Exception){null}
     /** Runs until cancelled; call only while the app is visible and not in a call. */
     suspend fun poll(){
         val credential=token

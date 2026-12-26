@@ -18,11 +18,20 @@ internal object AccountApi {
     private val client=OkHttpClient.Builder().callTimeout(20,TimeUnit.SECONDS).followRedirects(false).build()
     /** For questions asked while a phone is about to ring: a late answer is as good as none. */
     private val quick by lazy{client.newBuilder().callTimeout(5,TimeUnit.SECONDS).build()}
-    suspend fun request(path:String,token:String="",body:JSONObject?=null,hurry:Boolean=false):JSONObject=withContext(Dispatchers.IO){
+    /** A photo on a slow connection needs longer than a question. */
+    private val slow by lazy{client.newBuilder().callTimeout(60,TimeUnit.SECONDS).build()}
+    suspend fun photo(path:String,token:String):ByteArray=withContext(Dispatchers.IO){
+        slow.newCall(Request.Builder().url(BASE+"/api/"+path).header("Authorization","Bearer "+token).build()).execute().use{
+            if(!it.isSuccessful)throw AccountError("Photo unavailable",it.code)
+            it.body?.bytes()?:throw AccountError("Photo unavailable",502)
+        }
+    }
+    suspend fun request(path:String,token:String="",body:JSONObject?=null,hurry:Boolean=false,jpeg:ByteArray?=null):JSONObject=withContext(Dispatchers.IO){
         val r=Request.Builder().url(BASE+"/api/"+path)
         if(token.isNotEmpty())r.header("Authorization","Bearer "+token)
-        if(body!=null)r.post(body.toString().toRequestBody("application/json".toMediaType()))
-        (if(hurry)quick else client).newCall(r.build()).execute().use{
+        if(jpeg!=null)r.post(jpeg.toRequestBody("image/jpeg".toMediaType()))
+        else if(body!=null)r.post(body.toString().toRequestBody("application/json".toMediaType()))
+        (if(jpeg!=null)slow else if(hurry)quick else client).newCall(r.build()).execute().use{
             val raw=it.body?.string().orEmpty()
             val data=runCatching{JSONObject(raw)}.getOrNull()
             if(!it.isSuccessful)throw AccountError(data?.optString("error")?.takeIf{m->m.isNotBlank()}?:"Account server unavailable (HTTP ${it.code})",it.code)

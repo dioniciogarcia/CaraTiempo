@@ -74,8 +74,30 @@ internal object RecentsText{
         }
     }
 }
+/** Order, colors and words of the main screen. The website uses the same rules (home.js). */
+internal object Tiles{
+    /** Whoever you talked to last comes first; the rest follow by name. */
+    fun sort(people:List<Person>)=people.sortedWith(compareByDescending<Person>{it.last?.created?:0}.thenBy{it.label.lowercase()})
+    fun find(people:List<Person>,query:String):List<Person>{
+        val wanted=query.trim().lowercase().removePrefix("@")
+        return people.filter{wanted in it.label.lowercase()||wanted in it.username}.sortedBy{it.label.lowercase()}
+    }
+    fun tone(username:String)=username.codePoints().sum()%6
+    /** The day of a call, or null for today, when the hour says more. */
+    fun day(ms:Long,now:Long,zone:ZoneId=ZoneId.systemDefault(),locale:Locale=Locale.ENGLISH):String?{
+        val date=Instant.ofEpochMilli(ms).atZone(zone).toLocalDate();val today=Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        return when{
+            !date.isBefore(today)->null
+            date==today.minusDays(1)->"Yesterday"
+            date.isAfter(today.minusDays(7))->date.format(DateTimeFormatter.ofPattern("EEEE",locale))
+            else->date.format(DateTimeFormatter.ofPattern(if(date.year==today.year)"MMM d" else "MMM d, yyyy",locale))
+        }
+    }
+}
 /** What a caller reads when the server closes the call. */
 internal fun endedText(reason:String)=when(reason){"declined"->"Call declined";"missed"->"No answer";"failed"->"Could not connect";else->"Call ended"}
+
+internal fun recentCall(o:JSONObject)=RecentCall(o.getString("id"),Person(o.getString("userId"),o.getString("username"),"accepted",alias=o.optString("displayName")),o.optBoolean("video"),o.optBoolean("outgoing"),o.optString("status"),o.optLong("created"),o.optLong("duration"))
 
 /** Call history from the account. Nothing is kept on the phone, so every device shows the same. */
 internal class RecentsState(private val scope:CoroutineScope,private val token:()->String,private val onError:(Exception)->Unit){
@@ -105,7 +127,7 @@ internal class RecentsState(private val scope:CoroutineScope,private val token:(
             try{
                 val page=AccountApi.request("history?limit=30"+(if(onlyMissed)"&filter=missed" else "")+(if(before.isEmpty())"" else "&before=$before"),credential)
                 if(token()!=credential)return@launch
-                val fresh=page.optJSONArray("calls").objects().map(::read)
+                val fresh=page.optJSONArray("calls").objects().map(::recentCall)
                 calls=if(before.isEmpty())fresh else (calls+fresh).distinctBy{it.id}
                 next=page.optString("next").takeUnless{page.isNull("next")}.orEmpty();more=next.isNotEmpty();loaded=true;unsupported=false
             }catch(e:CancellationException){throw e}
@@ -113,7 +135,6 @@ internal class RecentsState(private val scope:CoroutineScope,private val token:(
             finally{if(job===coroutineContext[Job])loading=false}
         }
     }
-    private fun read(o:JSONObject)=RecentCall(o.getString("id"),Person(o.getString("userId"),o.getString("username"),"accepted",alias=o.optString("displayName")),o.optBoolean("video"),o.optBoolean("outgoing"),o.optString("status"),o.optLong("created"),o.optLong("duration"))
     private fun change(path:String,body:JSONObject){
         val credential=token()
         scope.launch{try{AccountApi.request(path,credential,body)}catch(e:CancellationException){throw e}catch(e:Exception){onError(e);load()}}

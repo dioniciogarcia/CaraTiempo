@@ -1,3 +1,4 @@
+import {PHOTO_MAX} from './accounts.js';
 export {Accounts} from './accounts.js';
 const STUN = [{urls:['stun:stun.cloudflare.com:3478']}];
 const MODES = new Set(['auto','direct','relay']);
@@ -11,7 +12,7 @@ export default {
     const url = new URL(req.url);
     if(url.pathname.startsWith('/api/')){
       if(req.headers.get('Origin')&&req.headers.get('Origin')!==url.origin)return new Response('Forbidden',{status:403});
-      if(Number(req.headers.get('Content-Length')||0)>8192)return new Response('Too large',{status:413});
+      if(Number(req.headers.get('Content-Length')||0)>(url.pathname==='/api/photo'?PHOTO_MAX:8192))return new Response('Too large',{status:413});
       return env.ACCOUNTS.get(env.ACCOUNTS.idFromName('directory')).fetch(req);
     }
     if(url.pathname==='/socket') return env.ROOM.get(env.ROOM.idFromName('private')).fetch(req);

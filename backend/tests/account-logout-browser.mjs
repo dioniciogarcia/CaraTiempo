@@ -3,7 +3,7 @@ import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
-const {chromium}=createRequire(import.meta.url)('playwright');
+const {chromium}=createRequire(process.env.PLAYWRIGHT_FROM||import.meta.url)('playwright');
 const server=createServer(async(req,res)=>{
  try{
   const path=new URL(req.url,'http://localhost').pathname;
@@ -14,7 +14,7 @@ const server=createServer(async(req,res)=>{
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const base='http://127.0.0.1:'+server.address().port;
-const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),headless:true,args:['--no-sandbox']});
 try{
  for(const desktop of [false,true]){
   const context=await browser.newContext({viewport:desktop?{width:1280,height:800}:{width:390,height:844},locale:'en-US',reducedMotion:'reduce'});
@@ -31,9 +31,9 @@ try{
    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(result)});
   });
   await page.goto(base+'/accounts');
-  await page.locator('#friends h2').waitFor();
+  await page.locator('#friends .recents-empty').waitFor();
   if(desktop){await page.locator('.me-row').click();await page.locator('#settingsSignOut').click()}
-  else await page.locator('#quickLogout').click();
+  else{await page.locator('#me').click();await page.locator('#logout').click()}
   await page.locator('#login').waitFor({state:'visible'});
   assert.equal(await page.evaluate(()=>localStorage.getItem('ct.token')),null);
   assert.equal(await page.evaluate(()=>document.getElementById('lobby').hidden),true);

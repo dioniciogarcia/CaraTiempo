@@ -36,7 +36,7 @@ internal data class Palette(
 internal val Blue=Color(0xFF1565E0)
 internal val EndRed=Color(0xFFD12C2C)
 internal val CallInk=Color(0xFF0F172A)
-internal val DarkPalette=Palette(true,background=Color(0xFF080D18),surface=Color(0xFF141D2E),ink=Color(0xFFF2F6FC),muted=Color(0xFFA9B6CA),line=Color(0xFF24314A),
+internal val DarkPalette=Palette(true,background=Color.Black,surface=Color(0xFF141D2E),ink=Color(0xFFF2F6FC),muted=Color(0xFFA9B6CA),line=Color(0xFF24314A),
     button=Color(0xFF1B2740),accent=Color(0xFF6FB0FF),avatar=Color(0xFF2A4372),onAvatar=Color(0xFFE3EEFF),selected=Color(0xFF3A4C6F),onSelected=Color.White,track=Color(0xFF0B1220),danger=Color(0xFFFF8A80))
 internal val LightPalette=Palette(false,background=Color.White,surface=Color(0xFFF1F4F9),ink=CallInk,muted=Color(0xFF5B6779),line=Color(0xFFE1E6EF),
     button=Color(0xFFEAF1FD),accent=Blue,avatar=Color(0xFFD5E4FB),onAvatar=Color(0xFF0B2E6F),selected=Color.White,onSelected=Blue,track=Color(0xFFE1E7F1),danger=EndRed)
