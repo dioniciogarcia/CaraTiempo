@@ -52,12 +52,13 @@ abstract class CallHost:ComponentActivity(){
         })
     }
     private fun launchCall(call:CallLaunch){
+        if(!SystemCalls.mayStart(call.room))return
         if(call.group){
-            val go={startActivity(GroupCallActivity.intent(this,call.room,call.video))}
+            val go={if(SystemCalls.mayStart(call.room))startActivity(GroupCallActivity.intent(this,call.room,call.video))}
             val keyguard=getSystemService(KeyguardManager::class.java)
             if(!keyguard.isKeyguardLocked)go() else keyguard.requestDismissKeyguard(this,object:KeyguardManager.KeyguardDismissCallback(){
                 override fun onDismissSucceeded(){go()}
-                override fun onDismissCancelled(){lifecycleScope.launch{runCatching{AccountApi.request("calls/end",call.credential,org.json.JSONObject().put("id",call.room))}}}
+                override fun onDismissCancelled(){SystemCalls.finish(call.room);lifecycleScope.launch{runCatching{AccountApi.request("calls/end",call.credential,org.json.JSONObject().put("id",call.room))}}}
             })
             return
         }
@@ -85,7 +86,7 @@ abstract class CallHost:ComponentActivity(){
             }else{
                 connecting=lifecycleScope.launch{
                     val problem=IncomingCalls.accept(applicationContext,credential,call)
-                    if(problem!=null){answering=null;report(problem);return@launch}
+                    if(problem!=null){SystemCalls.retryAnswer(call.id);answering=null;report(problem);return@launch}
                     // Android only allows the microphone to an app that is on the screen, and a fast answer can beat the screen.
                     lifecycle.withStarted{launchCall(CallLaunch(credential,call.video,call.id,call.label,call.group))}
                     // Normally the call screen replaces this within a moment.
