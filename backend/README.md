@@ -1,4 +1,11 @@
-# CaraTiempo backend + browser v0.8.0
+# CaraTiempo backend + browser v0.10.0
+
+0.10.0: Calls survive network changes, and a private call can become a group.
+- **Signaling, additive:** clients that join with `v:2` keep their media connection when a socket drops. They come back with `pair` and get `resumed`; the other side gets `away` instead of `left`. `restart` with `ice:true` lets exactly one side make an ICE-restart offer. Older clients get the same messages as before.
+- **Private call to group:** `promote {ids,video}` in a private call moves both people and the invited contacts to a group call with the same id. Needs `groups:true` from both sides, so watches, TVs and older apps stay one-to-one and get `promoteError`.
+- **Group signaling:** `resume`, `renew`, `restart` and `away` between people, and `roster` for invitations that were declined, missed or expired.
+- **Website:** `recovery.js` holds the repair rules (the apps have the same rules in RecoveryPolicy.kt), `group-call.js` the group screen, `people-picker.js` the list of contacts and `preview-spot.js` the place of your own picture.
+- No new tables to set up, secrets, polling or paid services. Media stays peer-to-peer.
 
 0.8.0: New main screen with a tile per contact, and contact photos.
 - **Table, additive:** `photos` (owner, subject, version, JPEG). Your own photo is seen by accepted contacts; a photo you choose for a contact is seen only by you and wins over theirs. Removing a contact deletes the photos chosen for each other.

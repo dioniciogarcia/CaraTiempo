@@ -1,3 +1,16 @@
+# 0.8.0
+- Add people during a private call. It becomes a group of up to four without hanging up.
+- Calls repair themselves when you change between Wi-Fi and mobile data or lose signal for a moment.
+- Move your own picture anywhere on the screen. It stays there for the next call.
+- Headphones take over when you connect them, and the sound goes back when you disconnect them.
+- Adaptive thermal management lowers video quality step by step when the phone gets warm. You can change it in Settings.
+- Update the website first. The other person also needs the new version before you can add people.
+
+# Website 0.10.0 / Wear 0.4.0 / TV 0.3.0
+- Website: the same recovery, adding people and movable picture, also in Safari on iPhone.
+- Watch and TV: calls repair themselves, the watch moves between its Wi-Fi and the phone during a call, and headsets are followed. Both stay limited to one-to-one voice calls.
+- Not verified on physical devices yet: recovery on real networks, Bluetooth and Telecom sound routing, heat behaviour, iPhone Safari.
+
 # CaraTiempo 0.6.0 / website 0.9.0 / Wear 0.2.3 / TV 0.1.2
 - Native phone group media: shared local capture, up to three WebRTC peers, 720p/30 targets, Opus, camera and audio route controls, and foreground service for background calls. Invite contacts during an existing group call (four seats maximum).
 - Active speaker highlighting based on local RTP stats, on Android and the website.
