@@ -23,6 +23,8 @@ let lang='en';try{lang=JSON.parse(localStorage.getItem('vr2.lang'))||(navigator.
 const t=k=>(desk.matches&&strings[lang][k+'PC'])||strings[lang][k]||k;
 // Usernames are stored in lower case; show them as a name.
 const nameOf=u=>u.charAt(0).toUpperCase()+u.slice(1);
+Object.assign(strings.en,{fullName:'Full name',newGroup:'Group call',groupHint:'Select two or three contacts.',groupVoice:'Group voice call',groupVideo:'Group video call',addIntro:'Search by name or username.',noUser:'No matching people found.',searchPeople:'Search by name or username',addPC:'Add contact'});
+Object.assign(strings.es,{fullName:'Nombre completo',newGroup:'Llamada grupal',groupHint:'Selecciona dos o tres contactos.',groupVoice:'Llamada grupal de voz',groupVideo:'Videollamada grupal',addIntro:'Busca por nombre o usuario.',noUser:'No encontramos personas.',searchPeople:'Busca por nombre o usuario',addPC:'Agregar contacto'});
 const labelOf=u=>u.displayName||nameOf(u.username);
 // Stay signed in on this device. Older versions kept the session only while the tab was open.
 const stored=()=>{try{return localStorage.getItem('ct.token')||''}catch{return ''}};
@@ -76,10 +78,10 @@ function contact(parent,name,subtitle='',{lead=avatarFor(name),open}={}){
  body.append(title);card.append(lead,body);parent.append(card);return body;
 }
 function ask(title,text,yes,fn){$('confirmTitle').textContent=title;$('confirmText').textContent=text;$('confirmYes').textContent=yes;$('confirmYes').onclick=()=>{closeSheet('confirm');action(fn)};openSheet('confirm')}
-function join(id,name,video,outgoing=false){
+function join(id,name,video,outgoing=false,group=false){
  sessionStorage.setItem('ct.callContext',JSON.stringify({id,name,video:!!video,outgoing}));
  renderIncoming([]);
- show('/?call='+encodeURIComponent(id),{call:true});
+ show((group?'/group.html?id=':'/?call=')+encodeURIComponent(id),{call:true});
 }
 // Opens a call, the private room or media settings over this page; the address stays the same.
 function show(url,{call=false,then}={}){
@@ -95,21 +97,21 @@ document.addEventListener('click',e=>{
  e.preventDefault();show(link.getAttribute('href'),{then:link.closest('#settings')?()=>openSheet('settings'):null});
 });
 function renderIncoming(calls){
- const signature=JSON.stringify(calls.map(c=>[c.id,c.username,c.video]));
+ const signature=JSON.stringify(calls.map(c=>[c.id,c.username,c.displayName,c.video,c.group]));
  if(signature===callSignature)return;
  callSignature=signature;
  const inbox=$('incoming');inbox.replaceChildren();inbox.hidden=!calls.length;
  updateInert();
- document.title=calls.length?nameOf(calls[0].username)+' · CaraTiempo':'CaraTiempo';
+ document.title=calls.length?labelOf(calls[0])+' · CaraTiempo':'CaraTiempo';
  if(!calls.length){stopRinging();lastDirectory=0;return}
- closeAll();startRinging();
- const call=calls[0],name=nameOf(call.username);
+ if($('groupPicker').open)$('groupPicker').close();closeAll();startRinging();
+ const call=calls[0],name=labelOf(call);
  section(inbox,name);
- const kind=document.createElement('p');kind.textContent=t(call.video?'incomingVideo':'incomingVoice');inbox.append(kind,avatarFor(name,people.find(u=>u.username===call.username)?.id));
- if(calls.length>1){const more=document.createElement('p');more.className='more';more.textContent=nameOf(calls[1].username)+' '+t('alsoCalling');inbox.append(more)}
+ const kind=document.createElement('p');kind.textContent=t(call.group?(call.video?'groupVideo':'groupVoice'):(call.video?'incomingVideo':'incomingVoice'));inbox.append(kind,avatarFor(name,call.group?call.inviter:call.caller));
+ if(calls.length>1){const more=document.createElement('p');more.className='more';more.textContent=labelOf(calls[1])+' '+t('alsoCalling');inbox.append(more)}
  const actions=document.createElement('div');actions.className='incoming-actions';
  // The server gives the call to one device only, before this one opens the microphone.
- const answer=button(t('answer'),async()=>{stopRinging();try{await api('calls/accept',{id:call.id})}catch(e){callSignature='';await refresh().catch(()=>{});throw e}join(call.id,call.username,call.video)},'control answer'+(call.video?' video':''));
+ const answer=button(t('answer'),async()=>{stopRinging();let accepted;try{accepted=await api('calls/accept',{id:call.id})}catch(e){callSignature='';await refresh().catch(()=>{});throw e}join(call.id,labelOf(call),call.video,false,!!accepted?.group)},'control answer'+(call.video?' video':''));
  actions.append(button(t('decline'),async()=>{stopRinging();await api('calls/end',{id:call.id});await refresh()},'control decline'),answer);
  inbox.append(actions);
 }
@@ -168,7 +170,7 @@ function setLink(text){$('footState').lastElementChild.textContent=text;$('footS
 async function refresh(directory=true){
  if(!token)return;
  const n=++sequence,credential=token;
- const result=await Promise.all(directory?[api('me'),api('friends'),api('calls')]:[api('calls')]);
+ const result=await Promise.all(directory?[api('me'),api('friends'),api('calls?groups=1')]:[api('calls?groups=1')]);
  if(n!==sequence||token!==credential)return;
  const incoming=directory?result[2]:result[0];
  if(directory){const [me,f,c]=result;if(document.activeElement!==$('displayName'))$('displayName').value=me.displayName||'';$('who').textContent='@'+me.username;$('accountName').textContent=labelOf(me);$('footName').textContent=labelOf(me);myPhoto=me.photo||'';setAvatars(me);document.body.classList.remove('signed-out');$('login').hidden=true;$('lobby').hidden=$('wall').hidden=false;directoryRev=c.history;renderFriends(f.friends);renderNotify();lastDirectory=Date.now();renderIncoming(c.calls);if(!confirmed){confirmed=true;keepOn((path,body)=>{if(token!==credential)throw Error('Session changed');return api(path,body,credential)},lang).catch(()=>{if(token===credential)confirmed=false})}}
@@ -185,21 +187,22 @@ function renderText(){
  for(const e of document.querySelectorAll('[data-t]'))e.textContent=t(e.dataset.t);
  for(const e of document.querySelectorAll('[data-l]'))e.setAttribute('aria-label',t(e.dataset.l));
  $('loginSub').textContent=t(create?'createSub':'signInSub');$('submit').textContent=t(create?'create':'signIn');$('switch').textContent=t(create?'toSignIn':'toCreate');
+ $('signupNameField').hidden=!create;$('signupName').required=create;
  document.querySelector('label[for=password]').textContent=t(create?'newPassword':'password');$('password').autocomplete=create?'new-password':'current-password';
  $('language').value=lang;$('themeChoice').value=window.ctTheme.get();
- $('query').placeholder=desk.matches?t('addPC'):'';showSection();dispatchEvent(new Event('ctdevices'));$('pickQuery').placeholder=t('findContact');recents.render();showTitle();
+ $('query').placeholder=desk.matches?t('searchPeople'):'';showSection();dispatchEvent(new Event('ctdevices'));$('pickQuery').placeholder=t('findContact');recents.render();showTitle();
 }
 $('switch').onclick=()=>{create=!create;notice();renderText()};
 $('showPassword').onclick=()=>{const show=$('password').type==='password';$('password').type=show?'text':'password';$('showPassword').className='round '+(show?'i-eye-off':'i-eye');$('showPassword').dataset.l=show?'hidePassword':'showPassword';$('showPassword').setAttribute('aria-label',t($('showPassword').dataset.l))};
 $('language').onchange=()=>{lang=$('language').value;try{localStorage.setItem('vr2.lang',JSON.stringify(lang))}catch{}friendSignature=callSignature='';confirmed=false;renderText();action(async()=>{await refresh();await renderDevices()})};
 $('themeChoice').onchange=()=>window.ctTheme.set($('themeChoice').value);
 renderText();
-$('credentials').onsubmit=e=>{e.preventDefault();action(async()=>{const data=await api(create?'register':'login',{username:$('username').value,password:$('password').value,deviceId:device,deviceName:/iPhone/i.test(navigator.userAgent)?'iPhone browser':'Web browser',platform:'web'});$('password').value='';token=data.token;remember(token);confirmed=false;await refresh()})};
+$('credentials').onsubmit=e=>{e.preventDefault();action(async()=>{const data=await api(create?'register':'login',{username:$('username').value,password:$('password').value,...(create?{displayName:$('signupName').value}:{}),deviceId:device,deviceName:/iPhone/i.test(navigator.userAgent)?'iPhone browser':'Web browser',platform:'web'});$('password').value='';token=data.token;remember(token);confirmed=false;await refresh()})};
 $('search').onsubmit=e=>{e.preventDefault();$('query').blur();action(async()=>{
  const data=await api('search?username='+encodeURIComponent($('query').value.trim()));const results=$('results');results.replaceChildren();
  if(!data.users.length){notice(t('noUser'));return}
  for(const u of data.users){
-  const row=contact(results,'@'+u.username,t(u.status==='none'?'notContact':u.status==='accepted'?'isContact':'pending'),{lead:avatarFor(u.username)});
+  const row=contact(results,labelOf(u),'@'+u.username+' · '+t(u.status==='none'?'notContact':u.status==='accepted'?'isContact':'pending'),{lead:avatarFor(labelOf(u))});
   if(u.status==='none')row.append(button(t('addShort'),async()=>{await api('friends/request',{id:u.id});results.replaceChildren();$('query').value='';await refresh();notice(t('sentTo'))},'pill small'));
  }
 })};
@@ -270,3 +273,20 @@ $('recoverForm').onsubmit=e=>{e.preventDefault();action(async()=>{
  await api('recovery/reset',{username:$('recoverUser').value,code:$('recoverCode').value,password:$('recoverPassword').value},'');
  $('username').value=$('recoverUser').value;clearSecurity();$('recoverForm').hidden=true;notice(t('resetDone'));
 })};
+
+$('newGroup').onclick=()=>{
+ if(callOpen()||!token)return;
+ closeSheet('newCall');
+ $('groupChoices').replaceChildren();$('groupError').textContent='';
+ for(const p of people){const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.value=p.id;c.onchange=()=>{$('groupError').textContent='';if($('groupChoices').querySelectorAll(':checked').length>3)c.checked=false};const text=document.createElement('span'),small=document.createElement('small');text.textContent=labelOf(p);small.textContent='@'+p.username;text.append(small);l.append(avatarFor(labelOf(p),p.id),text,c);$('groupChoices').append(l)}
+ if(people.length<2)$('groupError').textContent=t('groupHint');
+ openSheet('groupPicker');
+};
+async function startGroup(video){
+ const ids=[...$('groupChoices').querySelectorAll(':checked')].map(c=>c.value);
+ if(ids.length<2){$('groupError').textContent=t('groupHint');return}
+ const credential=token;$('groupVoice').disabled=$('groupVideo').disabled=true;
+ try{const r=await api('groups/create',{ids,video});$('groupPicker').close();if(token===credential)join(r.id,t('newGroup'),video,true,true);else await api('calls/end',{id:r.id},credential)}
+ catch(e){$('groupError').textContent=e.message}finally{$('groupVoice').disabled=$('groupVideo').disabled=false}
+}
+$('groupVoice').onclick=()=>startGroup(false);$('groupVideo').onclick=()=>startGroup(true);

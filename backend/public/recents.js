@@ -24,7 +24,7 @@ export function groupCalls(calls){
  for(const c of calls){
   let day=days.at(-1);if(day?.key!==dayOf(c.created))days.push(day={key:dayOf(c.created),time:c.created,groups:[]});
   const last=day.groups.at(-1)?.[0];
-  if(last&&last.userId===c.userId&&last.outgoing===c.outgoing&&last.video===c.video&&last.status===c.status)day.groups.at(-1).push(c);else day.groups.push([c]);
+  if(last&&!last.group&&!c.group&&last.userId===c.userId&&last.outgoing===c.outgoing&&last.video===c.video&&last.status===c.status)day.groups.at(-1).push(c);else day.groups.push([c]);
  }
  return days;
 }
@@ -42,13 +42,13 @@ export function createRecents({api,action,t,lang,nameOf,avatarFor,iconButton,but
  const icon=(name,extra='')=>{const e=document.createElement('span');e.className='icon '+name+' '+extra;e.setAttribute('aria-hidden','true');return e};
  const arrow=c=>isMissed(c)?icon('i-miss','is-missed'):icon(c.outgoing?'i-out':'i-in');
  const clock=time=>new Date(time).toLocaleTimeString(lang(),{hour:'numeric',minute:'2-digit'});
- const callable=c=>contacts().some(u=>u.id===c.userId);
+ const callable=c=>!c.group&&contacts().some(u=>u.id===c.userId);
  function badge(){
   const e=$('recentsBadge');e.hidden=!missed;e.textContent=missed>9?'9+':missed;
   $('filterBtn').setAttribute('aria-label',t('filter')+(missed?', '+missed+' '+t('missedCount'):''));
  }
  function row(group){
-  const c=group[0],name=c.displayName||nameOf(c.username),e=document.createElement('article');e.className='contact recent';
+  const c=group[0],name=c.group?(lang()==='es'?'Llamada grupal':'Group call'):(c.displayName||nameOf(c.username)),e=document.createElement('article');e.className='contact recent';
   const body=document.createElement('div'),title=document.createElement('button'),h=document.createElement('h3'),sub=document.createElement('p'),time=document.createElement('time');
   body.className='contact-body';title.type='button';title.className='contact-title';title.setAttribute('aria-label',t('details')+' '+name+', '+t(kindOf(c)[1]+(c.video?'Video':'Voice'))+', '+clock(c.created));title.onclick=()=>details(group);
   h.textContent=name+(group.length>1?' ('+group.length+')':'');if(isMissed(c))h.className='missed-mark';
@@ -56,7 +56,7 @@ export function createRecents({api,action,t,lang,nameOf,avatarFor,iconButton,but
   sub.append(arrow(c),icon(c.video?'i-video':'i-call'),words);time.textContent=clock(c.created);time.dateTime=new Date(c.created).toISOString();
   title.append(h,sub);body.append(title,time);
   if(callable(c))body.append(iconButton(c.video?'i-video':'i-call',t(c.video?'videoCallName':'callName')+' '+name,()=>startCall({id:c.userId,username:c.username,displayName:c.displayName},c.video)));
-  e.append(avatarFor(name,c.userId),body);return e;
+  e.append(avatarFor(name,c.group?'':c.userId),body);return e;
  }
  function render(){
   const list=$('recentsList');list.replaceChildren();
@@ -93,9 +93,9 @@ export function createRecents({api,action,t,lang,nameOf,avatarFor,iconButton,but
   if(visible()&&signedIn()){window.scrollTo(0,0);seen();if(shown!==revision||!loaded)action(()=>load())}
  }
  function details(group){
-  open=group;const c=group[0],name=c.displayName||nameOf(c.username),can=callable(c);
-  $('recentAvatar').replaceWith(Object.assign(avatarFor(name,c.userId),{id:'recentAvatar'}));$('recentName').textContent=name;$('recentUser').textContent='@'+c.username;
-  $('recentCalls').hidden=!can;$('recentNote').hidden=can;$('recentNote').textContent=t('notCallable');
+  open=group;const c=group[0],name=c.group?(lang()==='es'?'Llamada grupal':'Group call'):(c.displayName||nameOf(c.username)),can=callable(c);
+  $('recentAvatar').replaceWith(Object.assign(avatarFor(name,c.group?'':c.userId),{id:'recentAvatar'}));$('recentName').textContent=name;$('recentUser').textContent=c.group?(c.participants||[]).map(u=>u.displayName||nameOf(u.username)).join(', '):'@'+c.username;
+  $('recentCalls').hidden=!can;$('recentNote').hidden=can;$('recentNote').textContent=c.group?(lang()==='es'?'Inicia otra desde Nueva llamada.':'Start another one from New call.'):t('notCallable');
   const call=video=>{closeSheet('recentSheet');action(()=>startCall({id:c.userId,username:c.username,displayName:c.displayName},video))};
   $('recentVoice').onclick=()=>call(false);$('recentVideo').onclick=()=>call(true);
   const list=$('recentRecords');list.replaceChildren(...group.map(r=>record(r,group.length>1)));

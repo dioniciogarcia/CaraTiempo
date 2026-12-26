@@ -17,7 +17,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-internal data class RecentCall(val id:String,val person:Person,val video:Boolean,val outgoing:Boolean,val status:String,val created:Long,val duration:Long){
+internal data class RecentCall(val id:String,val person:Person,val video:Boolean,val outgoing:Boolean,val status:String,val created:Long,val duration:Long,val group:Boolean=false,val participants:List<String> = emptyList()){
     val missed get()=!outgoing&&status=="missed"
 }
 /** Calls in a row with the same person and the same result that read as one line. Every record stays separate underneath. */
@@ -42,7 +42,7 @@ internal object RecentsText{
             val groups=mutableListOf<MutableList<RecentCall>>()
             for(c in list){
                 val last=groups.lastOrNull()?.first()
-                if(last!=null&&last.person.id==c.person.id&&last.outgoing==c.outgoing&&last.status==c.status&&last.video==c.video)groups.last().add(c) else groups.add(mutableListOf(c))
+                if(last!=null&&!last.group&&!c.group&&last.person.id==c.person.id&&last.outgoing==c.outgoing&&last.status==c.status&&last.video==c.video)groups.last().add(c) else groups.add(mutableListOf(c))
             }
             CallDay(title(date,today),groups.map{CallGroup(it)})
         }
@@ -77,7 +77,7 @@ internal object RecentsText{
 /** Order, colors and words of the main screen. The website uses the same rules (home.js). */
 internal object Tiles{
     /** Whoever you talked to last comes first; the rest follow by name. */
-    fun sort(people:List<Person>)=people.sortedWith(compareByDescending<Person>{it.last?.created?:0}.thenBy{it.label.lowercase()})
+    fun sort(people:List<Person>)=people.sortedWith(compareByDescending<Person>{it.last?.created?:0L}.thenBy{it.label.lowercase()})
     fun find(people:List<Person>,query:String):List<Person>{
         val wanted=query.trim().lowercase().removePrefix("@")
         return people.filter{wanted in it.label.lowercase()||wanted in it.username}.sortedBy{it.label.lowercase()}
@@ -97,7 +97,8 @@ internal object Tiles{
 /** What a caller reads when the server closes the call. */
 internal fun endedText(reason:String)=when(reason){"declined"->"Call declined";"missed"->"No answer";"failed"->"Could not connect";else->"Call ended"}
 
-internal fun recentCall(o:JSONObject)=RecentCall(o.getString("id"),Person(o.getString("userId"),o.getString("username"),"accepted",alias=o.optString("displayName")),o.optBoolean("video"),o.optBoolean("outgoing"),o.optString("status"),o.optLong("created"),o.optLong("duration"))
+internal fun recentCall(o:JSONObject)=RecentCall(o.getString("id"),Person(o.getString("userId"),o.getString("username"),"accepted",alias=o.optString("displayName")),o.optBoolean("video"),o.optBoolean("outgoing"),o.optString("status"),o.optLong("created"),o.optLong("duration"),
+    o.optBoolean("group"),o.optJSONArray("participants").objects().map{it.optString("displayName").ifBlank{displayName(it.optString("username"))}})
 
 /** Call history from the account. Nothing is kept on the phone, so every device shows the same. */
 internal class RecentsState(private val scope:CoroutineScope,private val token:()->String,private val onError:(Exception)->Unit){

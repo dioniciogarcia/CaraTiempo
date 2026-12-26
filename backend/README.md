@@ -1,4 +1,12 @@
-# CaraTiempo backend + browser v0.6.1
+# CaraTiempo backend + browser v0.8.0
+
+0.8.0: New main screen with a tile per contact, and contact photos.
+- **Table, additive:** `photos` (owner, subject, version, JPEG). Your own photo is seen by accepted contacts; a photo you choose for a contact is seen only by you and wins over theirs. Removing a contact deletes the photos chosen for each other.
+- **Endpoints:** `GET /api/photo?id=`, `POST /api/photo?id=` (JPEG body, 400 KB maximum, no `id` for your own) and `POST /api/photo/remove {id}`. `GET /api/me` also returns `photo`; `GET /api/friends` also returns `photo`, `photoMine` and `last` (the latest one-to-one call); `GET /api/history` accepts `peer=`.
+- Photos are reduced on the device before sending, which also removes the location saved inside them.
+- Website: `home.js` draws the tiles, New call and the page of one person; `photos.js` handles pictures. Older Android, Wear and TV versions keep working.
+
+0.7.0: Four-person authenticated group voice/video calls on Android and browser. Media stays on direct WebRTC mesh connections; group video uses a 720p30 ceiling and Opus. A group can invite more contacts up to four total; individual leaving does not end everyone else. Group recents use the same history database. Full names appear on calls and are searchable. Older Wear/TV clients are not enrolled in group calls.
 
 0.6.1: Account display names and password changes, plus one-time recovery codes. Sign in before creating a code; save it privately. Password changes revoke other device sessions and invalidate the previous code. Password resets require the saved code and revoke all sessions. Existing accounts without a recovery code cannot be recovered this way. No email service is required.
 

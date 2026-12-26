@@ -290,7 +290,7 @@ class MainActivity:CallHost(){
                                 }
                                 }}){UpdateRow(update,BuildConfig.VERSION_NAME,openUpdate)}
                         }
-                        signedOut->SignInScreen(account.busy,notice,onSubmit={name,password,create->account.signIn(name,password,create){}},onModeChange=dismiss,onLink={sheet=Sheet.LINK},onSettings={settings=true},onRecover={security="reset"})
+                        signedOut->SignInScreen(account.busy,notice,onSubmit={name,password,create,fullName->account.signIn(name,password,create,fullName){}},onModeChange=dismiss,onLink={sheet=Sheet.LINK},onSettings={settings=true},onRecover={security="reset"})
                         person!=null->{
                             BackHandler{viewing=""}
                             var calls by remember(viewing){mutableStateOf<List<RecentCall>?>(null)}
@@ -319,8 +319,10 @@ class MainActivity:CallHost(){
                         if(keep)SecretStore.save(this@MainActivity,password) else SecretStore.clear(this@MainActivity)
                         roomPassword=if(keep)password else ""
                         start(CallLaunch(password,video))
-                    }else if(sheet==Sheet.NEW)NewCallSheet(account.people.filter{it.status=="accepted"},account.busy,{sheet=Sheet.NONE},onLink={sheet=Sheet.LINK},onAdd={account.clearSearch();sheet=Sheet.ADD}){who,video->
+                    }else if(sheet==Sheet.NEW)NewCallSheet(account.people.filter{it.status=="accepted"},account.busy,{sheet=Sheet.NONE},onLink={sheet=Sheet.LINK},onAdd={account.clearSearch();sheet=Sheet.ADD},onGroup={dismiss();sheet=Sheet.GROUP}){who,video->
                         sheet=Sheet.NONE;account.call(who,video){start(it)}
+                    }else if(sheet==Sheet.GROUP)GroupPicker(account.people,account.busy,account.message,{dismiss();sheet=Sheet.NONE}){chosen,video->
+                        dismiss();account.groupCall(chosen,video){sheet=Sheet.NONE;start(it)}
                     }else AddSheet(account.results,account.message,account.busy,{account.clearSearch();sheet=Sheet.NONE},{account.search(it)},{account.addFriend(it)})
                 }
                 entry?.let{group->
@@ -344,4 +346,4 @@ class MainActivity:CallHost(){
         }
     }
 }
-private enum class Sheet{NONE,LINK,ADD,NEW}
+private enum class Sheet{NONE,LINK,ADD,NEW,GROUP}

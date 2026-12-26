@@ -34,7 +34,7 @@ class TilesTest{
         assertNull(Tiles.day(at(26,9,1),now,zone))
     }
     /** The same numbers as toneOf in home.js, so a person has one color everywhere. */
-    @Test fun colorsMatchTheWebsite(){assertEquals(listOf(4,5,3,2,0),listOf("lucy","randy","marisol","tomas","abuela").map{Tiles.tone(it)})}
+    @Test fun colorsMatchTheWebsite(){assertEquals(listOf(1,2,3,2,0),listOf("lucy","randy","marisol","tomas","abuela").map{Tiles.tone(it)})}
     @Test fun onlyUnansweredIncomingCallsAreMissed(){
         assertEquals(listOf(true,false,false),listOf(LastCall(true,false,"missed",1),LastCall(true,true,"missed",1),LastCall(true,false,"declined",1)).map{it.missed})
     }

@@ -1,3 +1,4 @@
+import {Groups} from './groups.js';
 // One SQLite Durable Object for a small account directory; media never touches it.
 import {createKeys,sendPush,validSubscription} from './push.js';
 import {Fcm,validFcmToken,fcmErrorMessage} from './fcm.js';
@@ -18,6 +19,8 @@ const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 const tokenOK=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const username=x=>typeof x==='string'?x.trim().toLowerCase():'';
 const passwordOK=x=>typeof x==='string'&&x.length>=8&&x.length<=128;
+const cleanName=x=>typeof x==='string'?x.trim().normalize('NFC'):null;
+const validDisplay=x=>x!==null&&x.length<=48&&!/[\p{Cc}\p{Cf}]/u.test(x);
 const nameOK=x=>/^[a-z0-9_]{3,24}$/.test(x);
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const error=(message,status=400)=>json({error:message},status);
@@ -66,7 +69,7 @@ export class Accounts {
       // a photo you choose for a contact is only for you.
       'CREATE TABLE IF NOT EXISTS photos (owner TEXT NOT NULL, subject TEXT NOT NULL, version TEXT NOT NULL, data BLOB NOT NULL, PRIMARY KEY(owner,subject))'
     ])this.sql.exec(s);
-    this.historyTables();
+    this.historyTables();this.groups=new Groups(this);
     // Which devices are showing Contacts right now; they ring by themselves.
     this.listening=new Map();
   }
@@ -114,8 +117,9 @@ export class Accounts {
     this.run('INSERT OR REPLACE INTO photos VALUES(?,?,?,?)',id,subject,version,bytes);
     return json({ok:true,photo:version});
   }
+  // Group calls are stored under one of the members, so they are not a call with that person.
   lastCall(user,peer){
-    const h=this.row('SELECT video,outgoing,status,created FROM history WHERE user_id=? AND peer_id=? ORDER BY created DESC,call_id DESC LIMIT 1',user,peer);
+    const h=this.row('SELECT video,outgoing,status,created FROM history WHERE user_id=? AND peer_id=? AND call_id NOT IN (SELECT id FROM group_calls) ORDER BY created DESC,call_id DESC LIMIT 1',user,peer);
     return h?{video:!!h.video,outgoing:!!h.outgoing,status:h.status,created:h.created}:null;
   }
   revokeOthers(id,keep=''){
@@ -224,7 +228,7 @@ export class Accounts {
   }
   async ring(call){
     const now=Date.now(),away=this.subscribers(call.callee).filter(s=>now-(this.listening.get(s.user_id+s.device_id)||0)>LISTENING);
-    await this.notify(away,{type:'call',id:call.id,name:call.username,video:!!call.video},20);
+    await this.notify(away,{type:'call',id:call.id,name:this.profile(call.caller)||call.username,video:!!call.video},20);
   }
   // Called once a call is over without the other person ever joining it.
   miss(call){
@@ -234,16 +238,17 @@ export class Accounts {
     this.run('DELETE FROM missed WHERE callee=? AND id NOT IN (SELECT id FROM missed WHERE callee=? ORDER BY created DESC LIMIT 30)',call.callee,call.callee);
     const caller=this.row('SELECT username FROM users WHERE id=?',call.caller);
     const count=this.row('SELECT COUNT(*) AS n FROM missed WHERE callee=?',call.callee).n;
-    if(caller){this.background(this.notify(this.subscribers(call.callee),{type:'missed',id:call.id,name:caller.username,video:!!call.video,count},DAY/1000));this.background(this.notifyFcm(call.callee,{type:'missed',id:call.id,name:caller.username,video:!!call.video},3600));}
+    if(caller){this.background(this.notify(this.subscribers(call.callee),{type:'missed',id:call.id,name:this.profile(call.caller)||caller.username,video:!!call.video,count},DAY/1000));this.background(this.notifyFcm(call.callee,{type:'missed',id:call.id,name:this.profile(call.caller)||caller.username,video:!!call.video},3600));}
   }
   rev(user){return this.row('SELECT rev FROM history_rev WHERE user_id=?',user)?.rev||0}
   async schedule(){
     if(!this.ctx.storage.setAlarm)return;
-    const next=this.row('SELECT MIN(due) AS due FROM push_jobs')?.due;
-    if(next)await this.ctx.storage.setAlarm(next);
+    const ordinary=this.row('SELECT MIN(due) AS due FROM push_jobs')?.due;
+    const next=Math.min(ordinary||Infinity,this.groups.due()||Infinity);
+    if(Number.isFinite(next))await this.ctx.storage.setAlarm(next);
   }
   async alarm(){
-    const now=Date.now(),work=[];
+    const now=Date.now(),work=[];this.groups.sweep(now);
     for(const job of this.rows('SELECT * FROM push_jobs WHERE due<=?',now)){
       if(job.kind==='test'){this.run('DELETE FROM push_jobs WHERE id=?',job.id);work.push(this.notify(this.subscribers(job.user_id,job.device_id),{type:'test',id:'test'},60),this.notifyFcm(job.user_id,{type:'test',id:'test'},60,job.device_id));continue}
       const call=this.ringing(job.id);
@@ -276,6 +281,7 @@ export class Accounts {
       try{body=JSON.parse(raw)}catch{return error('Invalid JSON')}
       if(!body||Array.isArray(body)||typeof body!=='object')return error('Invalid request');
     }
+    if(path.startsWith('/internal/group/')&&method==='POST')return this.groups.internal(path.slice('/internal/group/'.length),body);
     if(path==='/internal/authorize'&&method==='POST'){
       const s=await this.auth(body.token);if(!s||!uuid(body.room)||s.device_id!==body.deviceId)return error('Unauthorized',401);
       const room=this.row('SELECT * FROM calls WHERE id=? AND ended=0 AND expires>?',body.room,now);
@@ -317,6 +323,7 @@ export class Accounts {
       if(!this.rate('ip:'+ip,30,600000)||!this.rate('name:'+name,12,600000)||(signup&&!this.rate('signup:'+ip,5,DAY)))return error('Too many attempts. Try again later.',429);
       let user=this.row('SELECT * FROM users WHERE username=?',name);
       if(signup){
+        const display=body.displayName===undefined?'':cleanName(body.displayName);if(!validDisplay(display))return error('Invalid display name');
         if(user)return error('Username unavailable',409);
         if(this.row('SELECT COUNT(*) AS n FROM users').n>=500)return error('Registration capacity reached',503);
         const salt=random(), hash=await passwordHash(password,salt,this.env.ACCOUNT_PEPPER);
@@ -324,7 +331,7 @@ export class Accounts {
         if(this.row('SELECT id FROM users WHERE username=?',name))return error('Username unavailable',409);
         if(this.row('SELECT COUNT(*) AS n FROM users').n>=500)return error('Registration capacity reached',503);
         user={id:crypto.randomUUID(),username:name};
-        this.run('INSERT INTO users VALUES(?,?,?,?,?)',user.id,name,salt,hash,now);
+        this.run('INSERT INTO users VALUES(?,?,?,?,?)',user.id,name,salt,hash,now);if(display)this.run('INSERT INTO account_profiles VALUES(?,?)',user.id,display);
       }else{
         const hash=await passwordHash(password,user?.salt||'dummy-salt',this.env.ACCOUNT_PEPPER);
         if(!user||!equal(hash,user.password_hash))return error('Incorrect username or password',401);
@@ -336,7 +343,7 @@ export class Accounts {
       // A browser that changes accounts must not keep getting the previous person's calls.
       this.run('DELETE FROM push_subs WHERE device_id=? AND user_id<>?',device,user.id);
       this.run('DELETE FROM fcm_subs WHERE device_id=?',device);
-      return json({token,user:{id:user.id,username:user.username}});
+      return json({token,user:{id:user.id,username:user.username,displayName:this.profile(user.id)}});
     }
     if(path==='/api/recovery/reset'&&method==='POST'){
       const name=username(body.username),code=typeof body.code==='string'?body.code.trim().toLowerCase():'';
@@ -359,6 +366,11 @@ export class Accounts {
     // Using the app keeps you signed in; only a month without opening it signs you out.
     if(s.expires<now+SESSION_LIFE-DAY)this.run('UPDATE sessions SET expires=? WHERE hash=?',now+SESSION_LIFE,s.hash);
     if(!this.rate('user:'+id,180,60000))return error('Too many requests',429);
+    if(path.startsWith('/api/groups/'))return this.groups.route(path,method,body,s,req);
+    if(['/api/calls/status','/api/calls/accept','/api/calls/end'].includes(path)){
+      const roomId=method==='GET'?new URL(req.url).searchParams.get('id'):body.id;
+      if(uuid(roomId)&&this.groups.room(roomId))return this.groups.route(path,method,body,s,req);
+    }
     if(path==='/api/me'&&method==='GET')return json({id,username:s.username,displayName:this.profile(id),photo:this.photo(id,id)?.version||''});
     if(path==='/api/profile'&&method==='POST'){
       const name=typeof body.displayName==='string'?body.displayName.trim().normalize('NFC'):null;
@@ -399,8 +411,9 @@ export class Accounts {
     if(path==='/api/devices'&&method==='GET')return json({devices:this.rows('SELECT device_id AS id,device_name AS name,platform,created FROM sessions WHERE user_id=? AND expires>? ORDER BY created DESC',id,now),current:s.device_id});
     if(path==='/api/devices/revoke'&&method==='POST'&&uuid(body.id)){this.run('DELETE FROM sessions WHERE user_id=? AND device_id=?',id,body.id);this.run('DELETE FROM push_subs WHERE user_id=? AND device_id=?',id,body.id);this.run('DELETE FROM fcm_subs WHERE user_id=? AND device_id=?',id,body.id);return json({ok:true})}
     if(path==='/api/search'&&method==='GET'){
-      const name=username(new URL(req.url).searchParams.get('username'));if(!nameOK(name))return json({users:[]});
-      return json({users:this.rows('SELECT id,username FROM users WHERE username=? AND id<>?',name,id).map(u=>{const f=this.relationship(id,u.id);return {...u,displayName:this.profile(u.id),status:f?.status||'none',outgoing:f?.requester===id}})});
+      const q=(new URL(req.url).searchParams.get('username')||'').trim().normalize('NFC');if(q.length<3||q.length>48)return json({users:[]});
+      const fold=v=>v.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();const query=fold(q);
+      return json({users:this.rows('SELECT u.id,u.username,p.display_name FROM users u LEFT JOIN account_profiles p ON u.id=p.user_id WHERE u.id<>?',id).filter(u=>u.username===q.toLowerCase()||fold(u.display_name||'').includes(query)).slice(0,20).map(u=>{const f=this.relationship(id,u.id);return {id:u.id,username:u.username,displayName:u.display_name||'',status:f?.status||'none',outgoing:f?.requester===id}})});
     }
     if(path==='/api/friends'&&method==='GET'){
       return json({friends:this.rows('SELECT u.id,u.username,p.display_name,f.status,f.requester FROM friends f JOIN users u ON u.id=CASE WHEN f.a=? THEN f.b ELSE f.a END LEFT JOIN account_profiles p ON p.user_id=u.id WHERE f.a=? OR f.b=? ORDER BY u.username',id,id,id).map(u=>({id:u.id,username:u.username,displayName:u.display_name||'',status:u.status,outgoing:u.requester===id,
@@ -462,7 +475,7 @@ export class Accounts {
     }
     if(path==='/api/missed'&&method==='GET')return json({missed:this.rows('SELECT m.id,m.video,m.created,u.username,u.id AS userId FROM missed m JOIN users u ON u.id=m.caller WHERE m.callee=? ORDER BY m.created DESC LIMIT 30',id)});
     if(path==='/api/missed/clear'&&method==='POST'){
-      if(this.row('SELECT id FROM missed WHERE callee=? LIMIT 1',id)){this.run('DELETE FROM missed WHERE callee=?',id);this.bump(id)}
+      if(this.row('SELECT id FROM missed WHERE callee=? LIMIT 1',id)||this.groups.missed(id)){this.run('DELETE FROM missed WHERE callee=?',id);this.groups.clearMissed(id);this.bump(id)}
       return json({ok:true});
     }
     if(path==='/api/history'&&method==='GET'){
@@ -472,27 +485,28 @@ export class Accounts {
       if(query.get('before')&&!cursor)return error('Invalid page');
       const peer=query.get('peer');if(peer&&!uuid(peer))return error('Invalid contact');
       const from=cursor?[Number(cursor[1]),Number(cursor[1]),cursor[2]]:[];
-      const found=this.rows('SELECT h.*,u.username,p.display_name FROM history h JOIN users u ON u.id=h.peer_id LEFT JOIN account_profiles p ON p.user_id=u.id WHERE h.user_id=?'+(peer?' AND h.peer_id=?':'')+only+(cursor?' AND h.created<=? AND (h.created<? OR h.call_id<?)':'')+' ORDER BY h.created DESC,h.call_id DESC LIMIT ?',id,...(peer?[peer]:[]),...from,limit+1);
+      const found=this.rows('SELECT h.*,u.username,p.display_name FROM history h JOIN users u ON u.id=h.peer_id LEFT JOIN account_profiles p ON p.user_id=u.id WHERE h.user_id=?'+(peer?' AND h.peer_id=? AND h.call_id NOT IN (SELECT id FROM group_calls)':'')+only+(cursor?' AND h.created<=? AND (h.created<? OR h.call_id<?)':'')+' ORDER BY h.created DESC,h.call_id DESC LIMIT ?',id,...(peer?[peer]:[]),...from,limit+1);
       const page=found.slice(0,limit),last=page.at(-1);
-      return json({calls:page.map(h=>({id:h.call_id,userId:h.peer_id,username:h.username,displayName:h.display_name||'',video:!!h.video,outgoing:!!h.outgoing,status:h.status,created:h.created,connected:h.connected,ended:h.ended,duration:h.connected?Math.max(0,Math.round((h.ended-h.connected)/1000)):0})),
+      return json({calls:page.map(h=>({id:h.call_id,userId:h.peer_id,username:h.username,displayName:h.display_name||'',...this.groups.history(h.call_id),video:!!h.video,outgoing:!!h.outgoing,status:h.status,created:h.created,connected:h.connected,ended:h.ended,duration:h.connected?Math.max(0,Math.round((h.ended-h.connected)/1000)):0})),
         next:found.length>limit?last.created+'_'+last.call_id:null,rev:this.rev(id)});
     }
     if(path==='/api/history/delete'&&method==='POST'){
       // One call, or the few that the list shows as a single line.
       const ids=Array.isArray(body.ids)?body.ids:[body.id];
       if(!ids.length||ids.length>50||!ids.every(uuid))return error('Invalid call');
-      for(const call of ids){this.run('DELETE FROM history WHERE user_id=? AND call_id=?',id,call);this.run('DELETE FROM missed WHERE callee=? AND id=?',id,call)}
+      for(const call of ids){this.run('DELETE FROM history WHERE user_id=? AND call_id=?',id,call);this.run('DELETE FROM missed WHERE callee=? AND id=?',id,call);this.groups.clearMissed(id,call)}
       this.bump(id);return json({ok:true});
     }
     if(path==='/api/history/clear'&&method==='POST'){
-      this.run('DELETE FROM history WHERE user_id=?',id);this.run('DELETE FROM missed WHERE callee=?',id);this.bump(id);return json({ok:true});
+      this.run('DELETE FROM history WHERE user_id=?',id);this.run('DELETE FROM missed WHERE callee=?',id);this.groups.clearMissed(id);this.bump(id);return json({ok:true});
     }
     if(path==='/api/calls'&&method==='GET'){
+      if(new URL(req.url).searchParams.get('groups')==='1')this.groups.enable(s);
       if(this.listening.size>2000)this.listening.clear();
       this.listening.set(id+s.device_id,now);
-      return json({calls:this.rows('SELECT c.id,c.video,c.created,u.username FROM calls c JOIN users u ON c.caller=u.id WHERE c.callee=? AND c.ended=0 AND c.accepted=0 AND c.created>? AND c.expires>? ORDER BY c.created DESC LIMIT 20',id,now-RING_LIFE,now),
+      return json({calls:[...this.rows('SELECT c.id,c.video,c.created,u.username,c.caller FROM calls c JOIN users u ON c.caller=u.id WHERE c.callee=? AND c.ended=0 AND c.accepted=0 AND c.created>? AND c.expires>? ORDER BY c.created DESC LIMIT 20',id,now-RING_LIFE,now).map(c=>({...c,displayName:this.profile(c.caller)})),...(new URL(req.url).searchParams.get('groups')==='1'?this.groups.inbox(s):[])].sort((a,b)=>b.created-a.created),
         // Lets an open app notice new history without asking for it again and again.
-        history:this.rev(id),missed:this.row('SELECT COUNT(*) AS n FROM missed WHERE callee=?',id).n});
+        history:this.rev(id),missed:this.row('SELECT COUNT(*) AS n FROM missed WHERE callee=?',id).n+(new URL(req.url).searchParams.get('groups')==='1'?this.groups.missed(id):0)});
     }
     if(path==='/api/calls/status'&&method==='GET'){
       const callId=new URL(req.url).searchParams.get('id');
@@ -501,11 +515,12 @@ export class Accounts {
       if(!room||![room.caller,room.callee].includes(id))return error('Call unavailable',404);
       const active=!room.ended&&room.expires>now&&(room.accepted===1||room.created>now-RING_LIFE),st=this.state(room.id);
       return json({active,state:!active?'ended':st.connected?'connected':room.accepted?'accepted':'ringing',mine:!st.device||st.device===s.device_id||room.caller===id,
-        video:!!room.video,incoming:room.callee===id,username:this.row('SELECT username FROM users WHERE id=?',room.caller===id?room.callee:room.caller)?.username||'',
+        video:!!room.video,incoming:room.callee===id,username:this.row('SELECT username FROM users WHERE id=?',room.caller===id?room.callee:room.caller)?.username||'',displayName:this.profile(room.caller===id?room.callee:room.caller),
         left:active&&!room.accepted?room.created+RING_LIFE-now:0,outcome:active?null:this.row('SELECT status FROM history WHERE user_id=? AND call_id=?',id,room.id)?.status||null});
     }
     // The called person pressed Accept. Checked here before any microphone or camera is used.
     if(path==='/api/calls/accept'&&method==='POST'){
+      this.groups.sweep();if(this.groups.busy(id))return error('Already on a group call',409);
       if(!uuid(body.id))return error('Invalid call');
       const call=this.row('SELECT * FROM calls WHERE id=? AND callee=?',body.id,id);
       if(!call)return error('Call unavailable',404);
@@ -515,9 +530,10 @@ export class Accounts {
       return json({ok:true,id:call.id,video:!!call.video});
     }
     if(path==='/api/calls/create'&&method==='POST'){
-      const other=body.id;if(!uuid(other)||this.relationship(id,other)?.status!=='accepted')return error('Only accepted contacts can be called',403);
+      const other=body.id;this.groups.sweep();if(this.groups.busy(id)||this.groups.busy(other))return error('Already on a group call',409);if(!uuid(other)||this.relationship(id,other)?.status!=='accepted')return error('Only accepted contacts can be called',403);
       if(!this.rate('calls:'+id,30,3600000))return error('Call limit reached',429);
       const existing=await this.current(other,id);
+      if(this.groups.busy(id)||this.groups.busy(other))return error('Already on a group call',409);
       if(this.relationship(id,other)?.status!=='accepted')return error('Only accepted contacts can be called',403);
       // They are calling each other at the same moment: that is one call.
       const waiting=existing.join&&this.row('SELECT * FROM calls WHERE id=? AND ended=0',existing.join.id);
@@ -538,7 +554,7 @@ export class Accounts {
       this.run('INSERT INTO push_jobs VALUES(?,?,?,?,?,?)',room,'ring',other,'',away?now+RING_EVERY:now+RING_LIFE+1000,away?1:RING_TIMES);
       await this.schedule();
       if(away)this.background(this.ring(this.ringing(room)));
-      this.background(this.notifyFcm(other,{type:'call',id:room,name:s.username,video:body.video===true,created:now},RING_LIFE/1000-30));
+      this.background(this.notifyFcm(other,{type:'call',id:room,name:this.profile(id)||s.username,video:body.video===true,created:now},RING_LIFE/1000-30));
       return json({id:room});
     }
     if(path==='/api/calls/end'&&method==='POST'){

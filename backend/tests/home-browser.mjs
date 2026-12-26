@@ -85,7 +85,10 @@ try{
   await page.waitForTimeout(150);await shot('newcall');
   await page.locator('#pickQuery').fill('mar');assert.deepEqual(await page.locator('#pickList h3').allTextContents(),['Marisol']);
   await page.locator('#pickQuery').fill('zzz');assert.equal(await page.locator('#pickList .empty').count(),1);
-  await page.locator('#pickAdd').click();
+  await page.locator('#newGroup').click();await page.locator('#groupPicker').waitFor();const boxes=page.locator('#groupChoices input');assert.equal(await boxes.count(),5);
+  await page.locator('#groupVideo').click();assert.match(await page.locator('#groupError').textContent(),/two or three/);
+  for(let i=0;i<4;i++)await boxes.nth(i).click();assert.equal(await page.locator('#groupChoices input:checked').count(),3,'four people at most, with you');await shot('group');
+  await page.locator('#groupPicker [data-close]').click();await page.locator('[data-newcall]:visible').click();await page.locator('#pickAdd').click();
   if(pc)assert.equal(await page.evaluate(()=>document.activeElement.id),'query');else{assert.equal(await page.locator('#add').evaluate(e=>e.open),true);await page.locator('#add [data-close]').click()}
   // One person, and a photo chosen only for yourself.
   await page.locator('.tile').nth(0).locator('.tile-open').click();await page.locator('#personCalls li').nth(2).waitFor();

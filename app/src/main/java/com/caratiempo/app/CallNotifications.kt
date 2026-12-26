@@ -97,13 +97,13 @@ internal object CallNotifications {
         val left=call.until-System.currentTimeMillis()
         if(!allowed(c)||left<=0)return
         if(!quiet&&manager(c).activeNotifications.any{it.id==ID&&it.tag==call.id})return
-        val name=if(call.test)"Practice call" else displayName(call.username).ifBlank{"CaraTiempo"}
+        val name=if(call.test)"Practice call" else call.label.ifBlank{"CaraTiempo"}
         val flags=PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val open=PendingIntent.getActivity(c,1,IncomingCallActivity.intent(c,call,false),flags)
         val accept=PendingIntent.getActivity(c,2,IncomingCallActivity.intent(c,call,true),flags)
         val decline=PendingIntent.getBroadcast(c,3,IncomingCallActivity.fill(Intent(c,DeclineReceiver::class.java),call),flags)
         val n=Notification.Builder(c,CHANNEL).setSmallIcon(R.drawable.voice_icon)
-            .setContentText(if(call.test)"Simulated call. No one is calling." else if(call.video)"Incoming video call" else "Incoming voice call")
+            .setContentText(if(call.test)"Simulated call. No one is calling." else if(call.group){if(call.video)"Incoming group video call" else "Incoming group voice call"} else if(call.video)"Incoming video call" else "Incoming voice call")
             .setStyle(Notification.CallStyle.forIncomingCall(person(name),decline,accept).setIsVideo(call.video))
             .setCategory(Notification.CATEGORY_CALL).setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(open).setFullScreenIntent(open,true).setOngoing(true).setOnlyAlertOnce(quiet).setTimeoutAfter(left)
@@ -137,7 +137,7 @@ internal object CallNotifications {
         val id=data["id"]?:return
         val type=data["type"]?:return
         if(type!="test"&&runCatching{UUID.fromString(id)}.isFailure)return
-        val name=data["name"].orEmpty().take(24)
+        val name=data["name"].orEmpty().take(48)
         val video=data["video"]=="true"
         when(type){
             // Remembered even if the call itself has not arrived yet, so it stays quiet when it does.
@@ -145,10 +145,10 @@ internal object CallNotifications {
             "missed"->{IncomingCalls.end(c,id);showMissed(c,id,name,video)}
             "test"->{testReceipt.value=System.currentTimeMillis();showTest(c)}
             "call"->{
-                if(IncomingCalls.closed(c,id)||Calls.state.value.active)return
+                if(IncomingCalls.closed(c,id)||Calls.state.value.active||GroupCallActivity.active)return
                 val check=runBlocking{IncomingCalls.check(session,id)}
                 val now=System.currentTimeMillis()
-                val call=RingRules.decide(Ringing(id,name,video),check,if(sent>0)now-sent else 0,now)
+                val call=RingRules.decide(Ringing(id,name,video,group=data["group"]=="true"),check,if(sent>0)now-sent else 0,now)
                 if(call!=null)IncomingCalls.ring(c,call)
                 else{IncomingCalls.end(c,id);if((check as? RingCheck.Over)?.missed==true)showMissed(c,id,name,video)}
             }

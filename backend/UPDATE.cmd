@@ -1,6 +1,6 @@
 @echo off
 cd /d "%~dp0"
-echo Updating CaraTiempo website and account backend v0.6.1...
+echo Updating CaraTiempo website and account backend v0.8.0...
 echo Use the same Cloudflare account as your existing private-voice-room.
 echo Do not deploy during an active call.
 where npm >nul 2>nul

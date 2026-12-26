@@ -12,6 +12,7 @@
 <section id="login" hidden><div class="login-inner">
 <h1 id="loginTitle">CaraTiempo</h1><p class="login-sub" id="loginSub" data-t="signInSub">Sign in to call your contacts</p>
 <form id="credentials"><div class="field"><label for="username" data-t="username">Username</label><input id="username" required minlength="3" maxlength="24" autocapitalize="none" autocorrect="off" autocomplete="username" spellcheck="false" enterkeyhint="next"></div>
+<div class="field" id="signupNameField" hidden><label for="signupName" data-t="fullName">Full name</label><input id="signupName" maxlength="48" autocomplete="name"></div>
 <div class="field"><label for="password" data-t="password">Password</label><input id="password" type="password" required minlength="8" maxlength="128" autocomplete="current-password" enterkeyhint="go"><button type="button" class="round i-eye" id="showPassword" aria-label="Show password" data-l="showPassword"></button></div>
 <p class="hint" id="passwordHint" data-t="passwordHint">Save a recovery code in Settings after signing in.</p>
 <p class="message" data-message role="status" hidden></p>
@@ -45,14 +46,17 @@
 <section id="incoming" class="incoming" aria-live="polite" hidden></section>
 
 <dialog id="add" class="sheet" aria-labelledby="addTitle"><div class="sheet-head"><h2 id="addTitle" tabindex="-1" autofocus data-t="add">Add contact</h2><button type="button" class="round quiet i-close" data-close aria-label="Close" data-l="close"></button></div>
-<p class="sheet-intro" data-t="addIntro">Type their exact CaraTiempo username.</p>
-<form id="search"><div class="field"><label for="query" class="sr" data-t="username">Username</label><input id="query" minlength="3" maxlength="24" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="search" required><button class="round i-search" aria-label="Search" data-l="search"></button></div></form>
+<p class="sheet-intro" data-t="addIntro">Search by name or username.</p>
+<form id="search"><div class="field"><label for="query" class="sr" data-t="username">Username</label><input id="query" minlength="3" maxlength="48" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="search" required><button class="round i-search" aria-label="Search" data-l="search"></button></div></form>
 <p class="message" data-message role="status" hidden></p><div id="results"></div></dialog>
 
 <dialog id="newCall" class="sheet" aria-labelledby="newCallTitle"><div class="sheet-head"><h2 id="newCallTitle" tabindex="-1" autofocus data-t="newCall">New call</h2><button type="button" class="round quiet i-close" data-close aria-label="Close" data-l="close"></button></div>
 <div class="field"><label for="pickQuery" class="sr" data-t="findContact">Name or username</label><input id="pickQuery" type="search" maxlength="48" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="search"></div>
-<a class="set-link i-link" href="/?room=1"><span data-t="callLink">Call with a link</span></a><button type="button" class="set-link i-add" id="pickAdd"><span data-t="add">Add contact</span></button>
+<button type="button" class="set-link i-people" id="newGroup"><span data-t="newGroup">Group call</span></button><a class="set-link i-link" href="/?room=1"><span data-t="callLink">Call with a link</span></a><button type="button" class="set-link i-add" id="pickAdd"><span data-t="add">Add contact</span></button>
 <p class="message" data-message role="status" hidden></p><div id="pickList"></div></dialog>
+
+<dialog id="groupPicker" class="sheet" aria-labelledby="groupTitle"><div class="sheet-head"><h2 id="groupTitle" tabindex="-1" autofocus data-t="newGroup">Group call</h2><button type="button" class="round quiet i-close" data-close aria-label="Close" data-l="close"></button></div>
+<p class="sheet-intro" data-t="groupHint">Select two or three contacts.</p><div id="groupChoices"></div><p class="hint" id="groupError" role="status"></p><div class="pair"><button type="button" class="pill i-video" id="groupVideo" data-t="video">Video</button><button type="button" class="pill quiet i-call" id="groupVoice" data-t="voice">Voice</button></div></dialog>
 
 <dialog id="personView" class="panel person-view" data-dock="(min-width:1000px) and (min-height:501px)" aria-labelledby="personName"><div class="pv-photo" id="personPhoto" aria-hidden="true"></div>
 <div class="pv-top"><button type="button" class="round glass i-back" data-close aria-label="Back" data-l="back"></button><button type="button" class="glass" id="personChange">Change photo</button></div>

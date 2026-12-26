@@ -34,7 +34,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-internal val Glass=Color(0x9E0C1426)
+internal val PhotoGlass=Color(0x9E0C1426)
 
 /** One contact: the photo fills the top and melts into the page. [calls] is null until it arrives. */
 @Composable internal fun PersonScreen(person:Person,calls:List<RecentCall>?,notice:String,busy:Boolean,onDismissNotice:()->Unit,onBack:()->Unit,
@@ -76,14 +76,14 @@ internal val Glass=Color(0x9E0C1426)
         }
         // Stays in place while the page scrolls.
         Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top+WindowInsetsSides.Horizontal)).padding(horizontal=16.dp,vertical=10.dp),horizontalArrangement=Arrangement.SpaceBetween){
-            RoundButton(Icons.AutoMirrored.Rounded.ArrowBack,"Back",container=Glass,tint=Color.White,onClick=onBack)
-            PillButton(if(person.photo.isEmpty())"Add photo" else "Change photo",container=Glass,height=44.dp,textSize=15.sp,enabled=!busy,onClick=onPhoto)
+            RoundButton(Icons.AutoMirrored.Rounded.ArrowBack,"Back",container=PhotoGlass,tint=Color.White,onClick=onBack)
+            PillButton(if(person.photo.isEmpty())"Add photo" else "Change photo",container=PhotoGlass,height=44.dp,textSize=15.sp,enabled=!busy,onClick=onPhoto)
         }
     }
 }
 
 /** Contents of the "New call" sheet: everyone by name, plus the two ways to reach someone new. */
-@Composable internal fun NewCallSheet(people:List<Person>,busy:Boolean,onClose:()->Unit,onLink:()->Unit,onAdd:()->Unit,onCall:(Person,Boolean)->Unit){
+@Composable internal fun NewCallSheet(people:List<Person>,busy:Boolean,onClose:()->Unit,onLink:()->Unit,onAdd:()->Unit,onGroup:()->Unit,onCall:(Person,Boolean)->Unit){
     val p=LocalPalette.current
     var query by remember{mutableStateOf("")}
     val found=remember(people,query){Tiles.find(people,query)}
@@ -93,6 +93,7 @@ internal val Glass=Color(0x9E0C1426)
         Field("Name or username",query,{query=it},keyboard=KeyboardOptions(capitalization=KeyboardCapitalization.None,autoCorrectEnabled=false,imeAction=ImeAction.Search),
             trailing={Icon(Icons.Rounded.Search,null,tint=p.muted)})
         Spacer(Modifier.height(6.dp))
+        if(people.size>=2)SheetRow(CallIcons.People,"Group call",onGroup)
         SheetRow(Icons.Rounded.Link,"Call with a link",onLink)
         SheetRow(Icons.Outlined.PersonAdd,"Add contact",onAdd)
         HorizontalDivider(Modifier.padding(top=6.dp),color=p.line)

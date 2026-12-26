@@ -80,4 +80,12 @@ await req('history/delete',{body:{id:second.id},token:ben.token});
 assert.equal((await friends(ben))[0].last.video,false);
 await req('history/clear',{body:{},token:ben.token});
 assert.equal((await friends(ben))[0].last,null);assert.ok((await friends(ana))[0].last);
+// A group call is stored under one member, but it is not that person's latest call.
+await req('friends/request',{body:{id:cam.id},token:ana.token});await req('friends/respond',{body:{id:ana.id,action:'accept'},token:cam.token});
+const alone=(await friends(ana)).find(p=>p.id===ben.id).last;
+const group=await req('groups/create',{body:{ids:[ben.id,cam.id],video:true},token:ana.token});assert.equal(group.code,200);
+await req('calls/end',{body:{id:group.id},token:ana.token});
+const all=(await req('history',{token:ana.token})).calls;assert.equal(all[0].group,true);
+for(const p of await friends(ana))assert.deepEqual(p.last,p.id===ben.id?alone:null);
+for(const p of [ben,cam])assert.ok((await req('history?peer='+p.id,{token:ana.token})).calls.every(c=>!c.group&&c.userId===p.id));
 console.log('Photo tests passed: access, own and chosen photos, size and type limits, clean-up, and last call per contact.');

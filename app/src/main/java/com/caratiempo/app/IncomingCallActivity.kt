@@ -31,12 +31,12 @@ class IncomingCallActivity:CallHost(){
         private const val ACCEPT="com.caratiempo.app.ACCEPT_CALL"
         private const val SHOW="com.caratiempo.app.INCOMING_CALL"
         internal fun fill(intent:Intent,call:Ringing)=intent.setData(Uri.parse("caratiempo://call/"+call.id))
-            .putExtra("id",call.id).putExtra("name",call.username).putExtra("video",call.video).putExtra("until",call.until).putExtra("test",call.test)
+            .putExtra("id",call.id).putExtra("name",call.username).putExtra("video",call.video).putExtra("until",call.until).putExtra("test",call.test).putExtra("group",call.group).putExtra("alias",call.alias)
         internal fun intent(c:Context,call:Ringing,accept:Boolean)=fill(Intent(c,IncomingCallActivity::class.java),call).setAction(if(accept)ACCEPT else SHOW)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
         internal fun read(intent:Intent):Ringing?{
             val id=intent.getStringExtra("id")?:return null
-            return Ringing(id,intent.getStringExtra("name").orEmpty(),intent.getBooleanExtra("video",false),intent.getLongExtra("until",0),intent.getBooleanExtra("test",false))
+            return Ringing(id,intent.getStringExtra("name").orEmpty(),intent.getBooleanExtra("video",false),intent.getLongExtra("until",0),intent.getBooleanExtra("test",false),intent.getBooleanExtra("group",false),intent.getStringExtra("alias").orEmpty())
         }
     }
     override fun report(message:String){Toast.makeText(applicationContext,message,Toast.LENGTH_LONG).show()}

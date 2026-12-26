@@ -152,7 +152,7 @@ private val tones=listOf(0xFF3E6BB8 to 0xFF1C2F63,0xFF2E8C86 to 0xFF123F4A,0xFF8
                     Spacer(Modifier.height(20.dp))
                     Label(if(none)"No missed calls" else "Add a contact to start calling",21.sp,FontWeight.Bold,align=TextAlign.Center)
                     Spacer(Modifier.height(6.dp))
-                    Label(if(none)"You're all caught up." else "Add a friend by username. You can call each other once they accept.",16.sp,FontWeight.Normal,p.muted,align=TextAlign.Center)
+                    Label(if(none)"You're all caught up." else "Add a friend by name or username. You can call each other once they accept.",16.sp,FontWeight.Normal,p.muted,align=TextAlign.Center)
                     if(!none){Spacer(Modifier.height(20.dp));PillButton("Add contact",icon=Icons.Outlined.PersonAdd,onClick=onAdd)}
                 }
             }
@@ -188,13 +188,14 @@ private val tones=listOf(0xFF3E6BB8 to 0xFF1C2F63,0xFF2E8C86 to 0xFF123F4A,0xFF8
     Box(Modifier.fillMaxSize().background(Color(0xFF080E1E).copy(alpha=scrim)))
 }
 
-@Composable internal fun SignInScreen(busy:Boolean,message:String,onSubmit:(String,String,Boolean)->Unit,onModeChange:()->Unit,onLink:()->Unit,onSettings:()->Unit,onRecover:()->Unit){
+@Composable internal fun SignInScreen(busy:Boolean,message:String,onSubmit:(String,String,Boolean,String)->Unit,onModeChange:()->Unit,onLink:()->Unit,onSettings:()->Unit,onRecover:()->Unit){
     var username by rememberSaveable{mutableStateOf("")}
+    var fullName by rememberSaveable{mutableStateOf("")}
     // Deliberately not saved with the screen state.
     var password by remember{mutableStateOf("")}
     var create by rememberSaveable{mutableStateOf(false)}
     var visible by remember{mutableStateOf(false)}
-    val ready=!busy&&username.length>=3&&password.length>=8
+    val ready=!busy&&username.length>=3&&password.length>=8&&(!create||fullName.isNotBlank())
     CompositionLocalProvider(LocalPalette provides DarkPalette,LocalContentColor provides Color.White){
         Box(Modifier.fillMaxSize()){
             Image(painterResource(R.drawable.bg_dusk),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
@@ -208,18 +209,19 @@ private val tones=listOf(0xFF3E6BB8 to 0xFF1C2F63,0xFF2E8C86 to 0xFF123F4A,0xFF8
                     Spacer(Modifier.weight(1f).heightIn(min=20.dp))
                     Label("CaraTiempo",42.sp,FontWeight.ExtraBold,modifier=Modifier.semantics{heading()})
                     Spacer(Modifier.height(14.dp))
+                    if(create){Field("Full name",fullName,{fullName=it.take(48)});Spacer(Modifier.height(10.dp))}
                     Field("Username",username,{username=it.trim()},keyboard=KeyboardOptions(capitalization=KeyboardCapitalization.None,autoCorrectEnabled=false,imeAction=ImeAction.Next))
                     Spacer(Modifier.height(10.dp))
                     Field(if(create)"New password (8+ characters)" else "Password",password,{password=it},
                         transformation=if(visible)VisualTransformation.None else PasswordVisualTransformation(),
                         keyboard=KeyboardOptions(keyboardType=KeyboardType.Password,imeAction=ImeAction.Done),
-                        actions=KeyboardActions(onDone={if(ready)onSubmit(username,password,create)}),
+                        actions=KeyboardActions(onDone={if(ready)onSubmit(username,password,create,fullName)}),
                         trailing={IconButton(onClick={visible=!visible}){Icon(if(visible)Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,if(visible)"Hide password" else "Show password",tint=Color(0xFFC6D2E4))}})
                     Spacer(Modifier.height(8.dp))
                     if(message.isNotEmpty())Label(message,15.sp,FontWeight.SemiBold,Color(0xFFFFB4AB))
                     else Label("Save a recovery code in Settings after signing in.",14.sp,FontWeight.Normal,Color(0xFFC6D2E4))
                     Spacer(Modifier.height(18.dp))
-                    PillButton(if(busy)"One moment…" else if(create)"Create account" else "Sign in",Modifier.fillMaxWidth(),height=58.dp,textSize=17.sp,enabled=ready){onSubmit(username,password,create)}
+                    PillButton(if(busy)"One moment…" else if(create)"Create account" else "Sign in",Modifier.fillMaxWidth(),height=58.dp,textSize=17.sp,enabled=ready){onSubmit(username,password,create,fullName)}
                     Spacer(Modifier.height(6.dp))
                     TextAction(if(create)"I already have an account" else "Create an account",Color.White,Modifier.fillMaxWidth()){create=!create;onModeChange()}
                     if(!create)TextAction("Forgot password?",Color.White,Modifier.fillMaxWidth(),onClick=onRecover)
@@ -273,14 +275,14 @@ private val tones=listOf(0xFF3E6BB8 to 0xFF1C2F63,0xFF2E8C86 to 0xFF123F4A,0xFF8
     val ready=!busy&&query.trim().length>=3
     Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(start=22.dp,end=22.dp,top=22.dp,bottom=24.dp)){
         SheetTitle("Add contact",onClose)
-        Label("Type their exact CaraTiempo username.",17.sp,FontWeight.Normal,p.muted,Modifier.padding(top=8.dp,bottom=10.dp))
-        Field("Username",query,{query=it},keyboard=KeyboardOptions(capitalization=KeyboardCapitalization.None,autoCorrectEnabled=false,imeAction=ImeAction.Search),
+        Label("Type their name or CaraTiempo username.",17.sp,FontWeight.Normal,p.muted,Modifier.padding(top=8.dp,bottom=10.dp))
+        Field("Name or username",query,{query=it},keyboard=KeyboardOptions(capitalization=KeyboardCapitalization.None,autoCorrectEnabled=false,imeAction=ImeAction.Search),
             actions=KeyboardActions(onSearch={if(ready)onSearch(query)}),
             trailing={IconButton(enabled=ready,onClick={onSearch(query)}){Icon(Icons.Rounded.Search,"Search")}})
         results.forEach{u->
             Row(Modifier.fillMaxWidth().padding(top=10.dp).heightIn(min=64.dp),verticalAlignment=Alignment.CenterVertically){
-                InitialAvatar(u.username,48.dp);Spacer(Modifier.width(14.dp))
-                Label("@"+u.username,17.sp,FontWeight.SemiBold,modifier=Modifier.weight(1f),lines=1)
+                InitialAvatar(u.label,48.dp);Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)){Label(u.label,17.sp,FontWeight.SemiBold,lines=1);Label("@"+u.username,13.sp,color=p.muted,lines=1)}
                 Spacer(Modifier.width(10.dp))
                 when(u.status){
                     "none"->PillButton("Add",height=44.dp,textSize=15.sp,enabled=!busy){onAdd(u)}
