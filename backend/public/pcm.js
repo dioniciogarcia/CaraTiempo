@@ -87,8 +87,19 @@ export class RawAudio {
   if(this.mode!=='pcm'){this.mode='pcm';this.onMode('pcm',this.destination.stream)}
  }
  mute(value){this.node?.port.postMessage({type:'mute',value})}
- tick(connected){
-  if(!connected||this.videoLocked||this.config.engine!=='pcm'||this.failed)return;
+ // After an interruption the counters start over, so the gap itself is not taken for a broken engine.
+ resume(){this.lastRx=this.lastTx=performance.now();this.badSeconds=0;this.lastHealth=null}
+ // The microphone was replaced (a headset was unplugged).
+ replaceInput(stream){
+  if(!this.context||!this.node)return;
+  try{this.source?.disconnect()}catch{}
+  try{this.source=this.context.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));this.source.connect(this.node)}catch{this.fallback('pcmFailed')}
+ }
+ // `flowing` is false while nothing at all arrives: that is the network, not PCM.
+ tick(connected,flowing=true){
+  if(!connected||!flowing){this.paused=true;return}
+  if(this.paused){this.paused=false;this.resume()}
+  if(this.videoLocked||this.config.engine!=='pcm'||this.failed)return;
   const now=performance.now();
   if(!this.connectedAt)this.connectedAt=now;
   if(this.started&&(this.context?.state!=='running'||now-this.lastRx>3500||now-this.lastTx>3500)){this.fallback('pcmFailed');return}

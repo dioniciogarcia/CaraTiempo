@@ -64,9 +64,11 @@
 #remoteVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .show-all #remoteVideo{object-fit:contain}
 [data-remote=false] #remoteVideo{visibility:hidden}
-.local-box{position:fixed;z-index:2;right:calc(16px + var(--right));bottom:calc(var(--panel) + 14px);width:116px;height:164px;border-radius:24px;overflow:hidden;background:#141d2e;box-shadow:0 8px 28px rgba(4,10,24,.4);touch-action:none;transition:bottom .3s var(--ease),transform .3s var(--ease);cursor:grab}
+/* call-ui.js puts it wherever you dragged it */
+.local-box{position:fixed;z-index:2;left:0;top:0;width:116px;height:164px;border-radius:24px;overflow:hidden;background:#141d2e;box-shadow:0 8px 28px rgba(4,10,24,.4);touch-action:none;transition:transform .28s var(--ease);cursor:grab;will-change:transform}
 .local-box.dragging{transition:none;cursor:grabbing}
 [data-local=false] .local-box{display:none}
+.safe-box{position:fixed;width:0;height:0;visibility:hidden;padding:var(--top) var(--right) var(--bottom) var(--left)}
 #localVideo{width:100%;height:100%;object-fit:cover;pointer-events:none}
 .mirror #localVideo{transform:scaleX(-1)}
 .local-box .round{position:absolute;right:6px;bottom:6px}.local-box .round::before{width:20px;height:20px}
@@ -78,13 +80,19 @@
 [data-remote=true] h1{font-size:18px;line-height:1.3;letter-spacing:-.2px}
 [data-remote=true] .timer,[data-remote=true] #status{font-size:15px;margin:0;min-height:0;color:#dde7f6}
 [data-remote=true] .head-tools{position:static}[data-remote=true] .head-tools .round{background:none}
+@media (max-width:480px){[data-remote=true] .head-tools{gap:0}[data-remote=true] .head-tools .round{width:38px}}
 [data-remote=true] .controls{grid-template-columns:repeat(4,1fr);max-width:none}
 [data-remote=true] .controls .control{width:80px}[data-remote=true] .controls .control::before{width:62px;height:62px}
 [data-remote=true] .controls .end{grid-column:auto}
 [data-remote=true] .call-notes{position:absolute;left:0;right:0;bottom:calc(100% + 84px);margin:0;pointer-events:none}[data-remote=true] .call-notes>*{pointer-events:auto}
 .controls-hidden[data-remote=true] .shell{transform:translateY(calc(100% + 60px));opacity:0;visibility:hidden}
-.controls-hidden[data-remote=true] .local-box{bottom:calc(max(var(--bottom),14px) + 10px)}
 .controls-hidden[data-remote=true] .local-box .round{display:none}
+
+/* Shown only while the connection is being repaired, and for a moment after */
+.link-note{position:fixed;z-index:6;top:calc(var(--top) + 14px);left:50%;translate:-50% 0;padding:9px 18px;border-radius:20px;background:rgba(16,26,44,.9);color:#ffc266;font-size:15px;font-weight:600;white-space:nowrap;pointer-events:none}
+.link-note:empty{display:none}[data-link=restored] .link-note{color:#8fe3b4}
+/* After adding people the group takes over the whole page */
+[data-phase=group] .shell,[data-phase=group] .video-stage,[data-phase=group] .call-top{display:none}
 
 /* Details and settings */
 #details .qhead{display:flex;justify-content:space-between;margin:10px 0 2px;color:var(--muted);font-size:15px}
@@ -120,8 +128,7 @@
  .controls{gap:12px 0}.controls .control::before{width:62px;height:62px}
  [data-remote=true] .shell{padding:10px 8px;bottom:max(var(--bottom),10px)}
  [data-remote=true] .hero{padding-bottom:8px}
- .local-box{width:150px;height:104px;bottom:calc(max(var(--bottom),10px))!important}
- [data-remote=false] .local-box{right:auto;left:calc(16px + var(--left))}
+ .local-box{width:150px;height:104px}
 }
 @media (max-height:500px) and (max-width:830px) and (orientation:landscape){[data-remote=true] .shell{margin-left:0;max-width:420px}}
 

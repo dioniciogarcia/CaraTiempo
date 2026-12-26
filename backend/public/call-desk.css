@@ -41,7 +41,7 @@
 .controls .control:focus-visible{outline:3px solid #fff;outline-offset:3px}.controls .control:focus-visible::before{outline:none}
 .call-notes,[data-remote=true] .call-notes{position:fixed;left:0;right:var(--dock);bottom:116px;margin:0;pointer-events:none}.call-notes>*{pointer-events:auto}
 /* Own picture */
-.local-box,.controls-hidden[data-remote=true] .local-box{right:calc(24px + var(--dock));bottom:116px;width:216px;height:136px;transition:opacity .2s}
+.local-box{width:216px;height:136px}
 .local-box .round{width:36px;height:36px}
 /* Details beside the call, sound just above the toolbar */
 #details:not(:modal)[open]{inset:0 0 0 auto;margin:0;z-index:6;width:340px;height:100%;max-height:none;border-radius:0;background:#0e1524;border-left:1px solid var(--line);padding:22px;animation:fade .2s}
@@ -60,5 +60,5 @@
 [data-kind=room][data-phase=idle] h1,[data-kind=invite][data-phase=idle] h1{font-size:56px;letter-spacing:-1.8px}
 .call-top{top:24px;left:24px;right:24px}.call-top .round{width:48px;height:48px}
 }
-@media (min-width:1180px) and (min-height:501px){.local-box,.controls-hidden[data-remote=true] .local-box{bottom:28px;width:288px;height:180px}
-.call-page:has(#details[open]:not(:modal)) .local-box{bottom:116px;width:216px;height:136px}}
+@media (min-width:1180px) and (min-height:501px){.local-box{width:288px;height:180px}
+.call-page:has(#details[open]:not(:modal)) .local-box{width:216px;height:136px}}

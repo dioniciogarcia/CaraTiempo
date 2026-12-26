@@ -1,6 +1,7 @@
 // Presentation only: panels, the tap that hides controls, and the movable own picture.
 // The call itself lives in app.js and never depends on this file.
 import {openSheet} from './sheets.js?v=90';
+import {readSpot,toPixels,toSpot,inside,avoid} from './preview-spot.js?v=100';
 const $=id=>document.getElementById(id),body=document.body,shell=$('shell'),box=$('localBox');
 
 let host=null;try{if(window.parent!==window)host=window.parent.ctShell||null}catch{}
@@ -21,13 +22,14 @@ $('fit').onclick=()=>{const all=body.classList.toggle('show-all');$('fit').datas
 $('videoStage').addEventListener('click',e=>{if(e.pointerType!=='mouse'&&!e.target.closest('#localBox')&&body.dataset.remote==='true')body.classList.toggle('controls-hidden')});
 
 // Controls always come back when the picture stops, and the page follows what app.js reports.
-let remote='';
+let remote='',local='';
 function follow(){
  if(body.dataset.remote!==remote){remote=body.dataset.remote;body.classList.remove('controls-hidden');measure();fill(remote==='true');wake()}
  if(body.dataset.phase!=='active')for(const id of ['details','outputPanel'])if($(id).open)$(id).close();
  // Your own picture reads like a mirror; the other person still sees it the right way round.
  const track=$('localVideo').srcObject?.getVideoTracks?.()[0];
  body.classList.toggle('mirror',!!track&&track.getSettings?.().facingMode!=='environment');
+ if(body.dataset.local!==local){local=body.dataset.local;place(false)}
 }
 new MutationObserver(follow).observe(body,{attributes:true,attributeFilter:['data-remote','data-phase','data-local']});
 $('localVideo').addEventListener('loadedmetadata',follow);
@@ -37,7 +39,9 @@ function measure(){
 }
 new ResizeObserver(()=>{if(!body.classList.contains('controls-hidden'))measure()}).observe(shell);
 new ResizeObserver(()=>{if(!body.classList.contains('controls-hidden'))measure()}).observe($('call'));
-addEventListener('resize',()=>{place(0,0);measure()});
+addEventListener('resize',()=>{measure();place(false)});
+new MutationObserver(()=>place()).observe(body,{attributes:true,attributeFilter:['class','data-remote','data-phase','style']});
+$('details').addEventListener('toggle',()=>place());new MutationObserver(()=>place()).observe($('details'),{attributes:true,attributeFilter:['open']});
 
 // PC: live video fills the window and covers the contacts until asked for; the mouse brings the controls back.
 const roomy=matchMedia('(min-width:640px) and (min-height:501px)');
@@ -60,17 +64,41 @@ const canFloat=document.pictureInPictureEnabled&&typeof $('remoteVideo').request
 $('floating').hidden=!canFloat;
 $('floating').onclick=()=>{(document.pictureInPictureElement?document.exitPictureInPicture():$('remoteVideo').requestPictureInPicture()).catch(()=>{})};
 
-// Drag your own picture; it settles in the nearest corner.
-let start=null,at={x:0,y:0};
-function place(x,y){at={x,y};box.style.transform=x||y?`translate(${x}px,${y}px)`:''}
-box.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;start={x:e.clientX-at.x,y:e.clientY-at.y};box.setPointerCapture(e.pointerId);box.classList.add('dragging')});
-box.addEventListener('pointermove',e=>{if(start)place(e.clientX-start.x,e.clientY-start.y)});
-function drop(){
- if(!start)return;start=null;box.classList.remove('dragging');
- const r=box.getBoundingClientRect(),home={left:r.left-at.x,top:r.top-at.y},css=getComputedStyle(document.documentElement);
- const safe=side=>parseFloat(css.getPropertyValue('--'+side))||0;
- const left=r.left+r.width/2<innerWidth/2,top=r.top+r.height/2<innerHeight/2;
- place(left?16+safe('left')-home.left:0,top?16+safe('top')+Math.max(0,44)-home.top:0);
+// Drag your own picture anywhere. It stays where you leave it, also when the phone turns and in the next
+// call; while the call controls are on screen it only moves off them. Nothing here touches the video itself.
+let start=null,spot=readSpot((()=>{try{return JSON.parse(localStorage.getItem('vr2.previewSpot'))}catch{return null}})());
+const sizeOf=()=>({width:box.offsetWidth,height:box.offsetHeight});
+function area(){
+ const css=getComputedStyle(safeBox),edge=side=>parseFloat(css['padding'+side])||0,dock=$('details').open&&!$('details').matches(':modal')&&roomy.matches?340:0,gap=roomy.matches?24:14;
+ return {left:edge('Left')+gap,top:edge('Top')+gap,right:innerWidth-edge('Right')-gap-dock,bottom:innerHeight-Math.max(edge('Bottom'),0)-gap};
+}
+// The safe areas of the phone, as pixels.
+const safeBox=document.createElement('i');safeBox.className='safe-box';body.append(safeBox);
+function blocks(){
+ if(body.classList.contains('controls-hidden'))return [];
+ // The panel slides in and out, so its resting place counts, not where it is right now.
+ if(body.dataset.remote==='true'&&!roomy.matches)return [{left:shell.offsetLeft,top:shell.offsetTop,right:shell.offsetLeft+shell.offsetWidth,bottom:shell.offsetTop+shell.offsetHeight}];
+ return ['.controls','.head-tools'].map(q=>shell.querySelector(q).getBoundingClientRect()).filter(r=>r.width&&r.height);
+}
+const move=p=>{box.style.transform=`translate(${p.left}px,${p.top}px)`};
+function place(smooth=true){
+ if(start||body.dataset.local!=='true'||!box.offsetWidth)return;
+ const a=area(),size=sizeOf();
+ if(!smooth)box.classList.add('dragging');
+ move(avoid(toPixels(spot,a,size),size,a,blocks()));
+ if(!smooth){void box.offsetWidth;box.classList.remove('dragging')}
+}
+box.addEventListener('pointerdown',e=>{
+ if(e.target.closest('button')||e.button>0||start)return;
+ const r=box.getBoundingClientRect();start={id:e.pointerId,x:e.clientX-r.left,y:e.clientY-r.top,area:area(),size:sizeOf(),at:null};
+ box.setPointerCapture(e.pointerId);box.classList.add('dragging');
+});
+box.addEventListener('pointermove',e=>{if(start?.id!==e.pointerId)return;start.at=inside(e.clientX-start.x,e.clientY-start.y,start.area,start.size);move(start.at)});
+function drop(e){
+ if(start?.id!==e.pointerId)return;const {at,area:a,size}=start;start=null;box.classList.remove('dragging');
+ if(at){spot=toSpot(at.left,at.top,a,size);try{localStorage.setItem('vr2.previewSpot',JSON.stringify(spot))}catch{}}
+ place();
 }
 box.addEventListener('pointerup',drop);box.addEventListener('pointercancel',drop);
+new ResizeObserver(()=>place(false)).observe(box);
 follow();measure();

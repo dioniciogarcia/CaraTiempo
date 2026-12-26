@@ -1,5 +1,6 @@
-import {createAccountCallLifecycle} from './account-call.js?v=51';
-import {RawAudio} from './pcm.js?v=91';
+import {createAccountCallLifecycle} from './account-call.js?v=52';
+import {RawAudio} from './pcm.js?v=92';
+import {Recovery,signalDelay} from './recovery.js?v=100';
 import {attachRemoteTrack,remotePlayout,configureReceiverBuffer,SyncTracker,syncVideoProfile} from './av-sync.js?v=92';
 import {VIDEO_PROFILES,opusSDP,preferCodec,capSender,cameraConstraints,bitrateDelta,tuneCamera,speakerMicId} from './media.js?v=31';
 import {outputOptions,setOutput} from './output.js';
@@ -46,10 +47,17 @@ if(accountCall){
 }
 Object.assign(strings.en,{opusVideo:'Opus · synchronized video audio',pcmPreferred:'Uncompressed PCM (voice only)',pcmHint:'PCM is available for voice-only calls when both devices support it. Video uses Opus.',avSync:'A/V sync estimate',audioAhead:'Audio ahead',videoAhead:'Video ahead',inSync:'Near sync',syncUnsupported:'Waiting for reliable timing',syncProfile:'iPhone compatibility · up to 1080p/30',syncReduced:'Video reduced for stability · up to 720p/30'});
 Object.assign(strings.es,{opusVideo:'Opus · audio sincronizado con video',pcmPreferred:'PCM sin comprimir (solo voz)',pcmHint:'PCM está disponible para llamadas de voz cuando ambos dispositivos lo admiten. El video usa Opus.',avSync:'Estimación de sincronía A/V',audioAhead:'Audio adelantado',videoAhead:'Video adelantado',inSync:'Casi sincronizado',syncUnsupported:'Esperando una medición fiable',syncProfile:'Compatibilidad con iPhone · hasta 1080p/30',syncReduced:'Video reducido para mayor estabilidad · hasta 720p/30'});
+Object.assign(strings.en,{reconnect:'Reconnecting…',restored:'Connection restored',connectionLost:'Connection lost.',addPeople:'Add people',addUnavailable:'The other person needs the latest CaraTiempo app or website. Watches and TVs can only do one-to-one calls.',addFailed:'Could not add people. Try again.'});
+Object.assign(strings.es,{reconnect:'Reconectando…',restored:'Conexión restablecida',connectionLost:'Se perdió la conexión.',addPeople:'Añadir personas',addUnavailable:'La otra persona necesita la app o el sitio más recientes de CaraTiempo. En relojes y televisores solo hay llamadas de dos.',addFailed:'No se pudo añadir. Intenta de nuevo.'});
 const t=k=>strings[lang][k]||k;
 let state='idle',message='idleMsg',route='unknownRoute',grade='',wakeMsg='',relayAvailable=false;
 let active=false,joining=false,ws=null,pc=null,stream=null,pair=null,servers=[],config=null,pass='',muted=false,started=0,connected=false;
-let restartPending=false;
+// Repairs of the connection (recovery.js), and adding people to the call (group-call.js).
+const recovery=new Recovery();
+let roomReady=false,peerAway=false,interrupted=false,restoredUntil=0,flowing=true,probeTimer;
+let upgrade=null,peerUser='',group=null,groupModule=null,picker=null,promoting=null,noteTimer;
+// Offer and answer have been exchanged, so this connection can be repaired and resumed.
+const negotiated=()=>!!pc&&!!pair&&!!pc.currentRemoteDescription;
 let raw=null,audioMode='opus',opusRemote=null,pcmRemote=null,videoLocked=false,videoTrack=null,remoteVideoTrack=null,receivedVideoTrack=null,remoteCameraOn=null,videoTransceiver=null,videoBusy=false,videoNote='',previewHidden=false,facing='user',mediaEpoch=0;
 let lastMedia={},rawLast=null,cameraUsed=false;
 const iosVideo=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(/Macintosh/i.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
@@ -63,7 +71,7 @@ async function applySyncProfile(){
  if(track===videoTrack){await configureVideoSender();renderMedia()}
 }
 
-let retryTimer,dropTimer,joinTimer,pingAt=0,lastPong=0,attempt=0,restarts=0,queued=[],chain=Promise.resolve(),wakeLock=null,wakeBusy=false,statsBusy=false;
+let retryTimer,joinTimer,pingAt=0,lastPong=0,attempt=0,queued=[],chain=Promise.resolve(),wakeLock=null,wakeBusy=false,statsBusy=false;
 let measures={min:Infinity,max:0,sum:0,n:0},lastIn=null;
 const configIds=['mode','preset','device','echo','noise','gain','wake','engine','depth','channels','buffer','opusBuffer','videoProfile','videoCodec','videoPriority'];
 for(const id of configIds){const v=read(id==='preset'?'preset3':id==='buffer'?'buffer31':id,null);if(v!==null&&id!=='device'){if($(id).type==='checkbox')$(id).checked=!!v;else if([...$(id).options].some(o=>o.value===v))$(id).value=v}}
@@ -80,6 +88,7 @@ const canRoute=()=>typeof $('remote').setSinkId==='function'&&typeof $('remoteVi
 async function routeOutput(id){
  const a=await setOutput($('remote'),id);if(!a.ok)return a;
  const v=await setOutput($('remoteVideo'),id);if(!v.ok){await setOutput($('remote'),outputId);return v}
+ await group?.setOutput(id);
  return a
 }
 function renderOutput(){
@@ -110,10 +119,15 @@ function renderMedia(){
 // Tells the stylesheet what is on screen. Display only: nothing here affects the call.
 function syncView(){
  const d=document.body.dataset;
+ if(group)return;
  d.phase=active?'active':joining?'joining':'idle';d.state=state;d.kind=accountCall?'contact':invite?'invite':'room';
- d.auto=String(autoJoin);d.connected=String(connected);d.muted=String(muted);d.wants=callContext?.video?'video':'voice';
+ d.auto=String(autoJoin);d.connected=String(connected||started>0);
+ // A short interruption keeps the clock and the picture; only this line says what is happening.
+ d.link=active&&started&&!connected?'reconnecting':active&&connected&&Date.now()<restoredUntil?'restored':'';
+ const link=d.link==='reconnecting'?t('reconnect'):d.link?t('restored'):'';if($('linkNote').textContent!==link)$('linkNote').textContent=link;
+ $('addPeople').hidden=!(accountCall&&connected&&upgrade!==null);d.muted=String(muted);d.wants=callContext?.video?'video':'voice';
  d.remote=String(active&&!!remoteVideoTrack);d.local=String(!!videoTrack&&!previewHidden);
- d.problem=String(!active&&!joining&&!['idleMsg','left','callEnded','callDeclined','noAnswer'].includes(message));
+ d.problem=String(!active&&!joining&&!['idleMsg','left','callEnded','callDeclined','noAnswer','connectionLost'].includes(message));
  $('cameraPrompt').hidden=!(accountCall&&callContext?.video&&connected&&!videoTrack&&!videoBusy&&!cameraUsed);
  $('orbLetter').textContent=accountCall&&callContext?callContext.name.charAt(0).toUpperCase():'';
 }
@@ -200,18 +214,31 @@ enumerate();refreshOutputs();navigator.mediaDevices?.addEventListener?.('devicec
 for(const id of configIds)$(id).addEventListener('change',()=>save(id==='preset'?'preset3':id==='buffer'?'buffer31':id,$(id).type==='checkbox'?$(id).checked:$(id).value));
 async function updateWake(){
  if(wakeBusy)return;
- if(!active||!$('wake').checked||document.visibilityState!=='visible'){
+ const talking=()=>active||!!group;
+ if(!talking()||!$('wake').checked||document.visibilityState!=='visible'){
   const old=wakeLock;wakeLock=null;wakeMsg='';if(old)try{await old.release()}catch{}render();return;
  }
  if(wakeLock&&!wakeLock.released)return;
  if(!navigator.wakeLock){wakeMsg='wakeUnsupported';render();return}
- wakeBusy=true;try{const lock=await navigator.wakeLock.request('screen');if(!active||!$('wake').checked||document.visibilityState!=='visible'){await lock.release();return}wakeLock=lock;wakeMsg='wakeOn';lock.addEventListener('release',()=>{if(wakeLock===lock){wakeLock=null;wakeMsg='';render()}})}catch{wakeMsg='wakeFailed'}finally{wakeBusy=false;render()}
+ wakeBusy=true;try{const lock=await navigator.wakeLock.request('screen');if(!talking()||!$('wake').checked||document.visibilityState!=='visible'){await lock.release();return}wakeLock=lock;wakeMsg='wakeOn';lock.addEventListener('release',()=>{if(wakeLock===lock){wakeLock=null;wakeMsg='';render()}})}catch{wakeMsg='wakeFailed'}finally{wakeBusy=false;render()}
 }
 $('wake').addEventListener('change',updateWake);
-document.addEventListener('visibilitychange',()=>{updateWake();if(document.visibilityState==='visible'&&active){if(ws?.readyState===1){lastPong=Date.now();send({type:'ping'});if(pc?.connectionState==='disconnected')requestRestart()}else if(!ws||ws.readyState===3)scheduleRetry(0)}});
-window.addEventListener('pagehide',()=>{if(active||joining)leave('left',false)});
+document.addEventListener('visibilitychange',()=>{updateWake();if(document.visibilityState==='visible'&&active){if(ws)probe();else{attempt=0;scheduleRetry(0)}}});
+window.addEventListener('pagehide',()=>{if(group)group.finish();else if(active||joining)leave('left',false)});
 window.addEventListener('pageshow',e=>{if(e.persisted&&accountCall)checkAccountRoom()});
-window.addEventListener('online',()=>{if(active&&(!ws||ws.readyState===3))scheduleRetry(0)});
+// Another network, or the same one again: look for new paths at once instead of waiting for the call to break.
+function networkChanged(){
+ if(!active)return;if(pc)recovery.networkChanged(Date.now());attempt=0;
+ if(ws)probe();else scheduleRetry(0);
+}
+// After a change of network the old socket often looks open for a minute. Ask it, and replace it if it is silent.
+function probe(){
+ const socket=ws;if(socket?.readyState!==1)return;
+ const asked=Date.now();send({type:'ping'});clearTimeout(probeTimer);
+ probeTimer=setTimeout(()=>{if(active&&ws===socket&&lastPong<asked)socketGone(socket)},3000);
+}
+window.addEventListener('online',networkChanged);
+{const link=navigator.connection;let type=link?.type;link?.addEventListener?.('change',()=>{if(link.type!==type){type=link.type;if(type!=='none')networkChanged()}})}
 function send(m){if(ws?.readyState===1)ws.send(JSON.stringify(m))}
 function videoSender(){return videoTransceiver?.sender}
 function sendCamera(on){if(pair)send({type:'media',pair,camera:!!on,syncSafe:iosVideo})}
@@ -261,31 +288,40 @@ $('camera').onclick=()=>{cameraUsed=true;openCamera()};$('cameraPrompt').onclick
 $('preview').onclick=()=>{previewHidden=!previewHidden;renderMedia()};
 $('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else if($('remoteVideo').webkitEnterFullscreen&&remoteVideoTrack)$('remoteVideo').webkitEnterFullscreen();else throw Error()}catch{videoNote='fullscreenUnavailable';renderMedia()}};
 function resetStats(){syncTracker.reset();pressureSamples=0;measures={min:Infinity,max:0,sum:0,n:0};lastIn=null;lastMedia={};rawLast=null;for(const id of ['rtt','jitter','loss','min','avg','max','audioBuffer','audioRateActual','videoTx','videoRx','bufferTargetActual','pcmHealthActual','cameraActual','qualityReason','encoderActual','availableRateActual','avSyncActual'])$(id).textContent='—';route='unknownRoute';grade='';$('remoteLevel').style.width='0%';$('localLevel').style.width='0%';$('orb').classList.remove('speaking')}
-function closePeer(){raw?.resetPair();audioMode=videoLocked?'opusVideo':'opus';opusRemote=null;pcmRemote=null;remoteVideoTrack=null;receivedVideoTrack=null;remoteCameraOn=null;videoTransceiver=null;$('remoteVideo').srcObject=null;renderMedia();restartPending=false;clearTimeout(dropTimer);const p=pc;pc=null;pair=null;queued=[];connected=false;if(p){p.onconnectionstatechange=null;p.oniceconnectionstatechange=null;p.close()}$('remote').srcObject=null;$('enableAudio').hidden=true;resetStats()}
+function closePeer(){flowing=true;raw?.resetPair();audioMode=videoLocked?'opusVideo':'opus';opusRemote=null;pcmRemote=null;remoteVideoTrack=null;receivedVideoTrack=null;remoteCameraOn=null;videoTransceiver=null;$('remoteVideo').srcObject=null;renderMedia();const p=pc;pc=null;pair=null;queued=[];connected=false;if(p){p.onconnectionstatechange=null;p.oniceconnectionstatechange=null;p.close()}$('remote').srcObject=null;$('enableAudio').hidden=true;resetStats()}
 // Contact calls are one-shot rooms, unlike the reusable password room.
 async function checkAccountRoom(){
- if(accountCall&&!(await callLifecycle.available()))leave('callEnded');
+ if(!accountCall||group)return;const call=await callLifecycle.check();if(group)return;
+ // The other person added people while this device was away: follow them.
+ if(call.active&&call.group){if(active&&!roomReady)void becomeGroup({id:accountRoom});return}
+ if(!call.active)leave('callEnded');
 }
 function leave(msg='left',navigate=true){
+ if(group){group.finish(msg);return}
  if(msg==='left'&&invite){try{sessionStorage.removeItem('vr.invite')}catch{}invite='';$('passwordFields').hidden=false;$('password').required=true;$('inviteHint').hidden=true;}
  // If the socket is already gone, still finish a deliberate account hang-up.
- if(accountCall&&msg==='left'&&ws?.readyState!==1){
+ if(accountCall&&['left','connectionLost','callFailed'].includes(msg)&&ws?.readyState!==1){
   callLifecycle.finishWithoutSocket();
  }
- active=false;joining=false;resetOnJoin=false;clearTimeout(retryTimer);clearTimeout(joinTimer);clearTimeout(dropTimer);const socket=ws;if(socket?.readyState===1)try{socket.send(JSON.stringify({type:'leave'}))}catch{}ws=null;socket?.close();
- stopCamera();raw?.close();raw=null;videoLocked=false;peerSyncSafe=false;videoReduced=false;closePeer();videoNote='';renderMedia();stream?.getTracks().forEach(track=>track.stop());stream=null;pass='';started=0;attempt=0;restarts=0;muted=false;
+ active=false;joining=false;resetOnJoin=false;clearTimeout(retryTimer);clearTimeout(joinTimer);clearTimeout(probeTimer);recovery.reset();roomReady=false;peerAway=false;interrupted=false;upgrade=null;picker?.close();promoting?.no(Error(t('callEnded')));const socket=ws;if(socket?.readyState===1)try{socket.send(JSON.stringify({type:'leave'}))}catch{}ws=null;socket?.close();
+ stopCamera();raw?.close();raw=null;videoLocked=false;peerSyncSafe=false;videoReduced=false;closePeer();videoNote='';renderMedia();stream?.getTracks().forEach(track=>track.stop());stream=null;pass='';started=0;attempt=0;muted=false;
  $('duration').textContent='00:00';$('setup').hidden=false;$('call').hidden=true;$('join').disabled=false;$('config').disabled=false;
  updateWake();setState('idle',msg);
  if(navigate&&accountCall)callLifecycle.returnToContacts(msg);
 }
 async function playRemote(){const element=remoteVideoTrack&&audioMode!=='pcm'?$('remoteVideo'):$('remote');if(!element.srcObject)return;try{await element.play();$('enableAudio').hidden=true}catch{$('enableAudio').hidden=false}}
 $('enableAudio').onclick=playRemote;
-function requestRestart(){
- if(!active||!pair||restartPending)return;
- if(ws?.readyState!==1){ws?.close();return}
- if(restarts>=2){ws.close();return}
- restartPending=true;restarts++;setState('reconnect','reconnectMsg');send({type:'restart',pair});
- clearTimeout(dropTimer);dropTimer=setTimeout(()=>{if(active&&!connected)ws?.close()},12000);
+// Asked once a second, and at once when something changes. New paths for the same connection come first.
+function repair(){
+ if(!active||!pc)return;
+ const step=recovery.step(Date.now(),ws?.readyState===1&&roomReady&&!peerAway&&!!pair);
+ if(step==='restart'&&negotiated())send({type:'restart',pair,ice:true});
+ else if(step==='restart'||step==='rebuild')send({type:'restart',pair});
+ else if(step==='lost'){
+  if(accountCall){leave(started?'connectionLost':'callFailed');return}
+  // The private room stays open: start over and wait there.
+  closePeer();started=0;$('duration').textContent='00:00';interrupted=false;recovery.reset();setState('reconnect','reconnectMsg');if(ws)socketGone(ws);
+ }
 }
 async function makePeer(m){
  closePeer();pair=m.pair;
@@ -304,14 +340,16 @@ async function makePeer(m){
  try{raw?.bind(p,m.offer)}catch{switchAudio(videoLocked?'opusVideo':'pcmUnavailable',null)}
  if(!isCurrent())return;
  p.onicecandidate=e=>{if(isCurrent()&&e.candidate)send({type:'ice',pair:currentPair,candidate:e.candidate.toJSON()})};
+ recovery.begin(Date.now());
  p.ontrack=e=>{
   if(!isCurrent())return;
   if(e.track.kind==='audio'){
    attachRemoteTrack(opusRemote,e.track);configureReceiverBuffer(p,videoLocked,config.opusBuffer);syncRemotePlayout();
   }else if(e.track.kind==='video'){
    const track=e.track;receivedVideoTrack=track;attachRemoteTrack(opusRemote,track);
-   const show=()=>{if(!isCurrent()||remoteCameraOn===false)return;lockVideoAudio();remoteVideoTrack=track;syncRemotePlayout();renderMedia()};
-   const hide=()=>{if(!isCurrent()||remoteVideoTrack!==track)return;remoteVideoTrack=null;syncRemotePlayout();renderMedia()};
+   // Browsers may call an empty video line "live" before the other side says whether its camera is on.
+   const show=()=>{if(!isCurrent()||remoteCameraOn!==true)return;lockVideoAudio();remoteVideoTrack=track;syncRemotePlayout();renderMedia()};
+   const hide=()=>{if(!isCurrent()||remoteVideoTrack!==track||!connected)return;remoteVideoTrack=null;syncRemotePlayout();renderMedia()};
    track.addEventListener('unmute',show);track.addEventListener('mute',hide);track.addEventListener('ended',hide);
    if(!track.muted)show()
   }
@@ -319,27 +357,40 @@ async function makePeer(m){
  const check=()=>{
   if(!isCurrent())return;
   const s=p.connectionState,ice=p.iceConnectionState;
-  if(s==='failed'||ice==='failed'){connected=false;requestRestart();return}
-  if(s==='connected'||(!s&&['connected','completed'].includes(ice))){clearTimeout(dropTimer);connected=true;restarts=0;started ||= Date.now();setState('connected','connectedMsg');sendCamera(!!videoTrack);configureVideoSender();for(const sender of p.getSenders())if(sender.track?.kind==='audio')capSender(sender,config.opusRate);if(autoJoin&&callContext?.video&&!cameraUsed){cameraUsed=true;openCamera()}return}
-  if(s==='disconnected'||ice==='disconnected'){connected=false;setState('reconnect','reconnectMsg');clearTimeout(dropTimer);dropTimer=setTimeout(()=>{if(isCurrent()&&!connected)requestRestart()},4000)}
+  if(s==='failed'||ice==='failed'){broken(true);return}
+  if(s==='connected'||(!s&&['connected','completed'].includes(ice))){recovery.healthy();connected=true;started ||= Date.now();if(interrupted){interrupted=false;restoredUntil=Date.now()+2500;setTimeout(render,2600)}setState('connected','connectedMsg');sendCamera(!!videoTrack);configureVideoSender();for(const sender of p.getSenders())if(sender.track?.kind==='audio')capSender(sender,config.opusRate);if(autoJoin&&callContext?.video&&!cameraUsed){cameraUsed=true;openCamera()}return}
+  if(s==='disconnected'||ice==='disconnected')broken(false);
  };
+ const broken=failed=>{connected=false;if(started)interrupted=true;recovery.broken(Date.now(),failed);setState('reconnect','reconnectMsg');repair()};
  p.onconnectionstatechange=check;p.oniceconnectionstatechange=check;
- setState('connecting','connectingMsg');dropTimer=setTimeout(()=>{if(isCurrent()&&!connected)requestRestart()},18000);
+ setState(interrupted?'reconnect':'connecting',interrupted?'reconnectMsg':'connectingMsg');
  if(m.offer){await setLocalPreferred(p,await p.createOffer());if(isCurrent())send({type:'offer',pair:currentPair,sdp:p.localDescription})}
 }
 async function setLocalPreferred(p,desc){try{await p.setLocalDescription(opusSDP(desc,opusOptions()))}catch{await p.setLocalDescription(desc)}}
 function opusOptions(){return {bitrate:config.opusRate,stereo:config.channels===2,lowLatency:!videoLocked&&config.preset==='latency'}}
 async function handle(m){
+ // A phone that slept for a while comes back by itself.
+ if(m.type==='error'&&m.code==='expired'&&negotiated()){socketGone(ws);return}
  if(m.type==='error'){if(['invite','inviteEnded'].includes(m.code)){try{sessionStorage.removeItem('vr.invite')}catch{}invite='';$('passwordFields').hidden=false;$('password').required=true;$('inviteHint').hidden=true;}leave(({password:'passwordError',full:'full',rate:'rate',relay:'relayError',conflict:'conflict',replaced:'replaced',expired:'expired',invite:'inviteInvalid',inviteEnded:'inviteInvalid',account:'accountInvalid',ended:({declined:'callDeclined',missed:'noAnswer',failed:'callFailed'})[m.reason]||'callEnded',deviceBusy:'deviceBusy'})[m.code]||'joinError');return}
  if(m.type==='pong'){lastPong=Date.now();return}
  if(m.type==='joined'){
- clearTimeout(joinTimer);attempt=0;lastPong=Date.now();servers=[m.iceServers].flat();relayAvailable=!!m.relay;
+ clearTimeout(joinTimer);attempt=0;roomReady=true;lastPong=pingAt=Date.now();servers=[m.iceServers].flat();relayAvailable=!!m.relay;
  if(config.mode==='direct')servers=servers.map(s=>({...s,urls:[s.urls].flat().filter(u=>typeof u==='string'&&u.startsWith('stun:'))})).filter(s=>s.urls.length);
  if(!invite&&!accountCall){if($('remember').checked)save('password',pass);else save('password',null);}
- setState('waiting','waitingMsg');return
+ if(!negotiated())setState('waiting','waitingMsg');return
  }
- if(m.type==='ready'){await makePeer(m);return}
- if(m.type==='left'&&pair===m.pair){stopCamera();closePeer();started=0;$('duration').textContent='00:00';setState('waiting','waitingMsg');return}
+ if(m.type==='ready'||m.type==='resumed'){
+  peerAway=false;peerUser=m.peer||'';upgrade=!!m.upgrade;if(upgrade)loadGroup().catch(()=>{});
+  if(m.type==='ready'){await makePeer(m);return}
+  if(!negotiated()||pair!==m.pair){pair=m.pair;send({type:'restart',pair});return}
+  if(!connected)recovery.networkChanged(Date.now());else sendCamera(!!videoTrack);
+  render();repair();return
+ }
+ if(m.type==='promoted'){promoting?.ok();await becomeGroup(m);return}
+ if(m.type==='promoteError'){promoting?.no(Error(m.error));return}
+ // The other person lost their signaling, not necessarily the call.
+ if(m.type==='away'&&pair===m.pair){peerAway=true;return}
+ if(m.type==='left'&&pair===m.pair){stopCamera();closePeer();started=0;interrupted=false;recovery.reset();$('duration').textContent='00:00';setState('waiting','waitingMsg');return}
  const p=pc;if(!p||pair!==m.pair)return;
  if(m.type==='media'&&typeof m.camera==='boolean'){
   if(remoteCameraOn!==m.camera)syncTracker.reset();
@@ -349,30 +400,80 @@ async function handle(m){
   else{lockVideoAudio();if(receivedVideoTrack&&!receivedVideoTrack.muted)remoteVideoTrack=receivedVideoTrack}
   syncRemotePlayout();renderMedia();return
  }
+ if(m.type==='restart'){
+  if(!m.offer){recovery.underway(Date.now());return}
+  await setLocalPreferred(p,await p.createOffer({iceRestart:true}));if(p===pc)send({type:'offer',pair,sdp:p.localDescription});return
+ }
  if(m.type==='offer'){
+  if(p.signalingState==='have-local-offer')await p.setLocalDescription({type:'rollback'});
   await p.setRemoteDescription(m.sdp);if(p!==pc)return;
   videoTransceiver=p.getTransceivers().find(tr=>tr.receiver.track.kind==='video'&&tr.mid!==null)||null;
-  if(videoTransceiver){videoTransceiver.direction='sendrecv';try{videoTransceiver.sender.setStreams(stream)}catch{};preferCodec(videoTransceiver,'video',config.videoCodec);if(videoTrack)try{await videoTransceiver.sender.replaceTrack(videoTrack)}catch{}}
+  if(videoTransceiver){videoTransceiver.direction='sendrecv';try{videoTransceiver.sender.setStreams(stream)}catch{};preferCodec(videoTransceiver,'video',config.videoCodec);if(videoTrack&&videoTransceiver.sender.track!==videoTrack)try{await videoTransceiver.sender.replaceTrack(videoTrack)}catch{}}
   for(const c of queued)await p.addIceCandidate(c);queued=[];await setLocalPreferred(p,await p.createAnswer());if(p===pc)send({type:'answer',pair,sdp:p.localDescription})
  }
- if(m.type==='answer'){await p.setRemoteDescription(m.sdp);if(p!==pc)return;if(videoTransceiver&&(!videoTransceiver.currentDirection||videoTransceiver.currentDirection==='inactive'||videoTransceiver.currentDirection==='recvonly')){stopCamera();videoTransceiver=null}for(const c of queued)await p.addIceCandidate(c);queued=[]}
+ if(m.type==='answer'){if(p.signalingState!=='have-local-offer')return;await p.setRemoteDescription(m.sdp);if(p!==pc)return;if(videoTransceiver&&(!videoTransceiver.currentDirection||videoTransceiver.currentDirection==='inactive'||videoTransceiver.currentDirection==='recvonly')){stopCamera();videoTransceiver=null}for(const c of queued)await p.addIceCandidate(c);queued=[]}
  if(m.type==='ice'){if(p.remoteDescription)await p.addIceCandidate(m.candidate);else queued.push(m.candidate)}
 }
 function scheduleRetry(ms){clearTimeout(retryTimer);retryTimer=setTimeout(connect,ms)}
+// Adding people turns this call into a group. Its connection, microphone, camera and sound move over as they are.
+const loadGroup=()=>groupModule||=import('./group-call.js?v=100').catch(e=>{groupModule=null;throw e});
+async function becomeGroup(m){
+ if(group||!active)return;
+ const socket=ws;ws=null;roomReady=false;clearTimeout(retryTimer);clearTimeout(joinTimer);clearTimeout(probeTimer);
+ if(socket){socket.onclose=socket.onmessage=null;try{socket.close()}catch{}}
+ // Groups use Opus, which has been running beside PCM all along.
+ raw?.forceOpus();
+ let module;try{module=await loadGroup()}catch{try{module=await loadGroup()}catch{leave('joinError');return}}
+ if(!active||group)return;
+ const keep=negotiated()?{pc,session:pair,remote:opusRemote,camera:!!remoteVideoTrack}:{};if(!keep.pc)closePeer();
+ const engine=raw,root=$('groupCall'),was={audio:stream,videoTrack,muted,started,facing};
+ for(const id of ['details','outputPanel'])if($(id).open)$(id).close();picker?.close();
+ active=false;raw=null;pc=null;pair=null;stream=null;videoTrack=null;connected=false;recovery.reset();
+ group=module.createGroupCall(root,{id:accountRoom,token:accountToken,deviceId,lang,sinkId:outputId,onSound:()=>{$('outputPanel').showModal();refreshOutputs()},onEnd:reason=>{updateWake();document.body.dataset.phase='idle';callLifecycle.returnToContacts(reason)}});
+ root.hidden=false;const d=document.body.dataset;d.phase='group';d.remote=d.local='false';d.link='';$('linkNote').textContent='';
+ await group.adopt({...keep,...was,self:m.self,peer:m.peer,videoCall:m.video===undefined?!!was.videoTrack:!!m.video});
+ // Only now, when the group already plays the same sound, let go of the old players.
+ for(const id of ['remote','remoteVideo','localVideo']){$(id).pause();$(id).srcObject=null}
+ setTimeout(()=>engine?.close(),1500);
+}
+function brief(key){videoNote=key;renderMedia();clearTimeout(noteTimer);noteTimer=setTimeout(()=>{if(videoNote===key){videoNote='';renderMedia()}},6000)}
+$('addPeople').onclick=async()=>{
+ if(!connected)return;if(!upgrade){brief('addUnavailable');return}
+ try{
+  if(!picker){
+   const [{createPicker},{createPhotos}]=await Promise.all([import('./people-picker.js?v=100'),import('./photos.js?v=110')]);
+   picker=createPicker({parent:document.body,photos:createPhotos(()=>accountToken),lang,friends:async()=>{const r=await fetch('/api/friends',{headers:{Authorization:'Bearer '+accountToken},cache:'no-store'});if(!r.ok)throw Error();return (await r.json()).friends}});
+  }
+  picker.open({max:2,exclude:[peerUser],send:ids=>new Promise((ok,no)=>{
+   if(ws?.readyState!==1||!roomReady){no(Error(t('addFailed')));return}
+   const late=setTimeout(()=>promoting?.no(Error(t('addFailed'))),15000),end=f=>x=>{clearTimeout(late);promoting=null;f(x)};
+   promoting={ok:end(ok),no:end(no)};send({type:'promote',ids,video:!!(videoTrack||remoteVideoTrack)});
+  })});
+ }catch{brief('addFailed')}
+};
+// Only the signaling is gone. The two people keep talking while it comes back.
+function socketGone(socket){
+ if(socket!==ws||!active)return;
+ clearTimeout(joinTimer);clearTimeout(probeTimer);ws=null;roomReady=false;socket.onclose=socket.onmessage=null;try{socket.close()}catch{}
+ if(!negotiated()){closePeer();setState('reconnect','reconnectMsg')}
+ if(attempt<2||attempt%4===0)void checkAccountRoom();
+ scheduleRetry(signalDelay(attempt++));
+}
 function connect(){
  if(!active)return;
  clearTimeout(joinTimer);clearTimeout(retryTimer);
  if(ws&&[0,1].includes(ws.readyState))return;
  const socket=ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/socket${accountCall?'/'+accountRoom:''}`);
- chain=Promise.resolve();lastPong=0;pingAt=0;joinTimer=setTimeout(()=>{if(socket===ws)socket.close()},14000);
- socket.onopen=()=>{if(socket===ws&&active){const reset=resetOnJoin;resetOnJoin=false;send({type:'join',...(accountCall?{accountToken}:invite?{invite}:{password:pass,reset}),mode:config.mode,deviceId})}};
- socket.onmessage=e=>{chain=chain.then(()=>socket===ws&&active?handle(JSON.parse(e.data)):null).catch(()=>{if(socket===ws&&active){setState('reconnect','joinError');socket.close()}})};
- socket.onclose=async e=>{
+ chain=Promise.resolve();lastPong=0;pingAt=0;joinTimer=setTimeout(()=>{if(socket===ws)socketGone(socket)},12000);
+ socket.onopen=()=>{if(socket===ws&&active){const reset=resetOnJoin;resetOnJoin=false;send({type:'join',...(accountCall?{accountToken}:invite?{invite}:{password:pass,reset}),mode:config.mode,deviceId,v:2,groups:accountCall,...(negotiated()?{pair}:{})})}};
+ socket.onmessage=e=>{chain=chain.then(()=>socket===ws&&active?handle(JSON.parse(e.data)):null).catch(()=>{
+  // One step of a negotiation failed: build this connection again, keep everything else.
+  if(socket===ws&&active&&pair)send({type:'restart',pair});
+ })};
+ socket.onclose=e=>{
   if(socket!==ws||!active)return;
-  if(e.code===4001||e.code===4002||e.code===1008){leave(e.code===4001?'replaced':'expired');return}
-  clearTimeout(joinTimer);ws=null;closePeer();setState('reconnect','reconnectMsg');
-  if(accountCall&&!(await callLifecycle.available())){if(active&&!ws)leave('callEnded');return}
-  if(active&&!ws)scheduleRetry(Math.min(15000,1000*2**Math.min(attempt++,4)));
+  if(e.code===4001||(e.code===4002&&e.reason!=='expired')||e.code===1008){leave(e.code===4001?'replaced':'expired');return}
+  socketGone(socket);
  };
  socket.onerror=()=>{};
 }
@@ -391,8 +492,18 @@ $('setup').onsubmit=async e=>{
  if(!joining){acquired.getTracks().forEach(x=>x.stop());return}
  stream=acquired;const engine=raw;await engine.prepare(stream);if(!joining||raw!==engine)return;
  }catch{leave('micError');return}
- joining=false;active=true;muted=false;started=0;restarts=0;pingAt=0;
- for(const track of stream.getAudioTracks())track.addEventListener('ended',()=>{if(active)leave('micLost')});
+ joining=false;active=true;muted=false;started=0;pingAt=0;recovery.reset();
+ // A headset that is unplugged takes its microphone with it: carry on with the one that is left.
+ const watchMic=track=>track.addEventListener('ended',async()=>{
+  if(!active||!stream?.getTracks().includes(track))return;
+  try{
+   const {deviceId:_,...rest}=audio,next=(await navigator.mediaDevices.getUserMedia({audio:rest,video:false})).getAudioTracks()[0];
+   if(!active||!stream){next.stop();return}
+   next.enabled=!muted;stream.removeTrack(track);stream.addTrack(next);watchMic(next);
+   for(const s of pc?.getSenders()||[])if(s.track===track)await s.replaceTrack(next);raw?.replaceInput(stream);
+  }catch{if(active)leave('micLost')}
+ });
+ stream.getAudioTracks().forEach(watchMic);
  $('password').type='password';$('setup').hidden=true;$('call').hidden=false;$('config').disabled=true;
  setState('connecting','connectingMsg');enumerate();refreshOutputs();updateWake();connect()
 };
@@ -427,12 +538,13 @@ function statsRoute(local,remote){
 setInterval(async()=>{
  if(!active)return;
  const now=Date.now();
- if(ws?.readyState===1&&now-pingAt>15000){
-  if(lastPong&&now-lastPong>45000&&document.visibilityState==='visible'){ws.close();return}
+ repair();if(!active)return;
+ if(ws?.readyState===1&&roomReady&&now-pingAt>20000){
+  if(lastPong&&now-lastPong>50000&&document.visibilityState==='visible'){socketGone(ws);return}
   pingAt=now;send({type:'ping'})
  }
  if(started){const sec=Math.floor((now-started)/1000);$('duration').textContent=(sec>=3600?String(Math.floor(sec/3600)).padStart(2,'0')+':':'')+String(Math.floor(sec/60)%60).padStart(2,'0')+':'+String(sec%60).padStart(2,'0')}
- raw?.tick(connected);
+ raw?.tick(connected,flowing);
  const p=pc;if(!p||!connected||statsBusy)return;
  statsBusy=true;
  try{
@@ -490,6 +602,7 @@ setInterval(async()=>{
  $('availableRateActual').textContent=Number.isFinite(selected?.availableOutgoingBitrate)?(selected.availableOutgoingBitrate/1000000).toFixed(1)+' Mbps':'—';
  if(Number.isFinite(rtt)){measures.n++;measures.sum+=rtt;measures.min=Math.min(measures.min,rtt);measures.max=Math.max(measures.max,rtt);$('min').textContent=ms(measures.min);$('max').textContent=ms(measures.max);$('avg').textContent=ms(measures.sum/measures.n)}
  let lossRate=0;if(inbound&&lastIn?.id===inbound.id){const lost=Math.max(0,inbound.packetsLost-lastIn.lost),received=Math.max(0,inbound.packetsReceived-lastIn.received);lossRate=lost/(lost+received||1)}
+ if(inbound&&lastIn?.id===inbound.id)flowing=inbound.packetsReceived>lastIn.received;
  if(inbound)lastIn={id:inbound.id,lost:inbound.packetsLost,received:inbound.packetsReceived};
  const qJitter=audioMode==='pcm'?0:(jitter??0),qLoss=audioMode==='pcm'?0:lossRate;grade=!Number.isFinite(rtt)?'':rtt>.3||qJitter>.065||qLoss>.05?'poor':rtt>.15||qJitter>.03||qLoss>.015?'fair':'good';
  const l=muted?0:source?.audioLevel||0, rr=audioMode==='pcm'?(raw?.stats?.level||0):inbound?.audioLevel||0;
@@ -499,6 +612,6 @@ setInterval(async()=>{
 if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 
 // The Back button on Contacts asks the call to hang up properly.
-if(shell)window.ctLeave=()=>{if(active||joining||accountCall)leave()};
+if(shell)window.ctLeave=()=>{if(group||active||joining||accountCall)leave()};
 if(accountCall)checkAccountRoom();
 if(autoJoin&&accountToken)$('setup').requestSubmit();

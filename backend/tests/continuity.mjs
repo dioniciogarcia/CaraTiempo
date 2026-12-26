@@ -31,7 +31,7 @@ const talk=async(x,y,mx,my)=>{now+=1000;const k=await req('/api/calls/create',{i
 
 // 1. The signaling connection drops while people talk: nobody is told that anyone left.
 let k=await talk(a,b),pair=last(k.s).pair||k.s.deserializeAttachment().pair;
-assert.deepEqual(k.s.messages.find(m=>m.type==='ready'),{type:'ready',offer:true,pair,direct:false,upgrade:true});
+assert.deepEqual(k.s.messages.find(m=>m.type==='ready'),{type:'ready',offer:true,pair,direct:false,upgrade:true,peer:b.id});
 await drop(k.r);assert.deepEqual(last(k.s),{type:'away',pair});
 assert.equal(k.s.deserializeAttachment().pair,pair,'the other side keeps its media connection');
 let back=await join(k.id,b,{v:2,groups:true,pair});

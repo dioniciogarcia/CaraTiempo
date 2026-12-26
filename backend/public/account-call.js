@@ -9,15 +9,17 @@ export function createAccountCallLifecycle({roomId,token,fetcher=fetch,navigate,
       navigate('/accounts.html');
       return true;
     },
-    async available(){
-      if(!roomId)return true;
+    async available(){return (await this.check()).active},
+    // Also tells when the private call became a group while this device was offline.
+    async check(){
+      if(!roomId)return {active:true,group:false};
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
       try{
         const response=await fetcher('/api/calls/status?id='+encodeURIComponent(roomId),{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:controller.signal});
-        if([401,403,404].includes(response.status))return false;
-        if(!response.ok)return true;
-        return (await response.json()).active!==false;
-      }catch{return true}
+        if([401,403,404].includes(response.status))return {active:false,group:false};
+        if(!response.ok)return {active:true,group:false};
+        const call=await response.json();return {active:call.active!==false,group:call.group===true};
+      }catch{return {active:true,group:false}}
       finally{clearTimeout(timer)}
     },
     finishWithoutSocket(){

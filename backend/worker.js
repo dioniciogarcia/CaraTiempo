@@ -176,8 +176,9 @@ export class Room {
         const owned=!a.roomId&&!guestOf&&o.guestOf?{inviteHash:o.guestOf,inviteExpires:0,inviteSessionUntil:Date.now()+INVITE_SESSION_MS,guestDevice:o.deviceId}:{};
         other.serializeAttachment({...o,pair,want:null});
         s.serializeAttachment({...a,...owned,pair,want:null});
-        this.send(other,{type:same?'resumed':'ready',offer:true,pair,direct,upgrade});
-        this.send(s,{type:same?'resumed':'ready',offer:false,pair,direct,upgrade});
+        // Contact calls also say who the other person is, so that nobody is offered twice when adding people.
+        this.send(other,{type:same?'resumed':'ready',offer:true,pair,direct,upgrade,...(principal?{peer:principal}:{})});
+        this.send(s,{type:same?'resumed':'ready',offer:false,pair,direct,upgrade,...(o.principal?{peer:o.principal}:{})});
       }
       return;
     }
@@ -226,7 +227,7 @@ export class Room {
       s.serializeAttachment({...a,pair});other.serializeAttachment({...other.deserializeAttachment(),pair});
       const direct=a.mode==='direct'||other.deserializeAttachment()?.mode==='direct';
       const upgrade=!!a.roomId&&!!a.groups&&!!o.groups;
-      this.send(s,{type:'ready',offer:true,pair,direct,upgrade});this.send(other,{type:'ready',offer:false,pair,direct,upgrade});return;
+      this.send(s,{type:'ready',offer:true,pair,direct,upgrade,...(o.principal?{peer:o.principal}:{})});this.send(other,{type:'ready',offer:false,pair,direct,upgrade,...(a.principal?{peer:a.principal}:{})});return;
     }
     if((['offer','answer','ice'].includes(m.type)||(m.type==='media'&&typeof m.camera==='boolean'))&&a.pair&&m.pair===a.pair){
       for(const p of this.peers())if(p!==s&&p.deserializeAttachment()?.pair===a.pair)this.send(p,m);
