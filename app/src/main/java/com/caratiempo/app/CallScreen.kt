@@ -122,6 +122,7 @@ internal fun clock(seconds:Long)=if(seconds<3600)"%02d:%02d".format(seconds/60,s
                             Label("Video quality target",13.sp,color=Quiet);Label(state.quality.ifBlank{"Not set"},15.sp,FontWeight.SemiBold,Color.White)
                             Spacer(Modifier.height(8.dp))
                             Label("Connection",13.sp,color=Quiet);Label(state.metrics.ifBlank{"Measuring…"},15.sp,FontWeight.SemiBold,Color.White,tabular=true)
+                            if(state.audioDiagnostics.isNotEmpty()){Spacer(Modifier.height(8.dp));Label("Audio",13.sp,color=Quiet);Label(state.audioDiagnostics,15.sp,FontWeight.SemiBold,Color.White,tabular=true)}
                             if(state.remoteCamera){Spacer(Modifier.height(8.dp));Label("A/V sync estimate",13.sp,color=Quiet);Label(state.avSync.ifBlank{"Measuring…"},15.sp,FontWeight.SemiBold,Color.White,tabular=true)}
                         }
                     }

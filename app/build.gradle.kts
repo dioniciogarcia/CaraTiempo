@@ -12,8 +12,8 @@ android {
         applicationId = "com.caratiempo.app"
         minSdk = 31
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.3.5"
+        versionCode = 13
+        versionName = "0.3.6"
         // Phones only; leaves out 28 MB of code for desktop processors.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }

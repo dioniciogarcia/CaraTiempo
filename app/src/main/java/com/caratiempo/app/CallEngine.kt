@@ -43,6 +43,9 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
     private var quality=Preferences.quality(context,Preferences.wifi(context))
     private var peerSyncSafe=false
     private val syncTracker=AvSyncTracker()
+    private val audioBuffer=AudioBufferTracker()
+    private val systemEcho=Preferences.systemEcho(context)
+    private val echoLabel=if(systemEcho)"Device AEC requested" else "WebRTC AEC"
     private fun cameraFps()=if(peerSyncSafe)minOf(quality.fps,30) else quality.fps
     private fun cameraRate()=if(peerSyncSafe)minOf(quality.videoRate,8_000_000) else quality.videoRate
     private fun cameraLabel()=if(peerSyncSafe&&quality.fps>30) "1080p · 30 FPS · iPhone compatibility" else quality.label
@@ -82,18 +85,26 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
                 val videoIn=all.firstOrNull{it.type=="inbound-rtp"&&(it.members["kind"]=="video"||it.members["mediaType"]=="video")}
                 main.post{if(!stopped&&epoch==statsEpoch){
                     val sync=if(Calls.state.value.remoteCamera)syncTracker.sample(audioIn?.id,videoIn?.id,audioIn?.members,videoIn?.members) else {syncTracker.reset();null}
-                    Calls.update{it.copy(metrics=if(rtt==null) "" else "$path · RTT ${(rtt*1000).toInt()} ms"+if(fps!=null&&w!=null&&h!=null)" · ${w}×${h} · $fps FPS" else "",avSync=if(it.remoteCamera)avSyncLabel(sync) else "")}}}
+                    val buffer=audioBuffer.sample(audioIn?.id,audioIn?.members)
+                    Calls.update{it.copy(audioDiagnostics=echoLabel+(buffer?.let{" · RX buffer $it ms"}?:""),metrics=if(rtt==null) "" else "$path · RTT ${(rtt*1000).toInt()} ms"+if(fps!=null&&w!=null&&h!=null)" · ${w}×${h} · $fps FPS" else "",avSync=if(it.remoteCamera)avSyncLabel(sync) else "")}}}
             }
             main.postDelayed(this,2000)
         }
     }
     init {
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions())
-        adm=JavaAudioDeviceModule.builder(context).setUseHardwareAcousticEchoCanceler(true).setUseHardwareNoiseSuppressor(true).createAudioDeviceModule()
+        // Some device AEC implementations leave audible speaker feedback. With hardware AEC
+        // disabled WebRTC's voice engine performs echo cancellation in software.
+        adm=JavaAudioDeviceModule.builder(context)
+            .setUseHardwareAcousticEchoCanceler(systemEcho)
+            .setUseHardwareNoiseSuppressor(true)
+            .createAudioDeviceModule()
         factory=PeerConnectionFactory.builder().setAudioDeviceModule(adm)
             .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext,true,true))
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext)).createPeerConnectionFactory()
-        val constraints=MediaConstraints()
+        val constraints=MediaConstraints().apply{
+            optional.add(MediaConstraints.KeyValuePair("googEchoCancellation","true"))
+        }
         audioSource=factory.createAudioSource(constraints)
         audioTrack=factory.createAudioTrack("voice",audioSource)
         audioTrack.setEnabled(true)
@@ -323,7 +334,7 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
         videoTrack?.dispose();videoTrack=null;videoSource?.dispose();videoSource=null;helper?.dispose();helper=null
     }
     private fun closePeer(){
-        epoch++;syncTracker.reset();Calls.update{it.copy(remote=null,remoteCamera=false,connected=false,metrics="",avSync="")}
+        epoch++;syncTracker.reset();audioBuffer.reset();Calls.update{it.copy(remote=null,remoteCamera=false,connected=false,metrics="",avSync="",audioDiagnostics=echoLabel)}
         pc?.close();pc?.dispose();pc=null;pair=null;videoSender=null;audioSender=null;remoteSet=false;queued.clear()
     }
     private fun fail(message:String){stop(message);ended()}

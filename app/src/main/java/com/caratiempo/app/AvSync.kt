@@ -36,3 +36,19 @@ internal class AvSyncTracker {
         return values.sorted()[1]
     }
 }
+
+/** Interval average jitter-buffer residence time, not total mouth-to-ear delay. */
+internal class AudioBufferTracker {
+    private data class Sample(val id:String?,val delay:Double,val count:Double)
+    private var previous:Sample?=null
+    fun reset(){previous=null}
+    fun sample(id:String?,stats:Map<String,Any>?):Long?{
+        val delay=(stats?.get("jitterBufferDelay") as? Number)?.toDouble()
+        val count=(stats?.get("jitterBufferEmittedCount") as? Number)?.toDouble()
+        if(id==null||delay==null||count==null||!delay.isFinite()||!count.isFinite()||delay<0||count<0){reset();return null}
+        val old=previous;previous=Sample(id,delay,count)
+        if(old==null||old.id!=id||delay<old.delay||count<=old.count)return null
+        val ms=1000*(delay-old.delay)/(count-old.count)
+        return if(ms.isFinite()&&ms>=0)ms.roundToLong() else null
+    }
+}

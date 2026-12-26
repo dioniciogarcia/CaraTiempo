@@ -21,6 +21,9 @@ object Preferences {
     fun device(c: Context): String = prefs(c).getString("device",null) ?: UUID.randomUUID().toString().also { prefs(c).edit().putString("device",it).apply() }
     fun quality(c: Context, wifi: Boolean): Quality = runCatching { Quality.valueOf(prefs(c).getString(if(wifi)"wifi" else "mobile",if(wifi) "MAX" else "BALANCED")!!) }.getOrDefault(if(wifi)Quality.MAX else Quality.BALANCED)
     fun setQuality(c: Context,wifi:Boolean,q:Quality) { prefs(c).edit().putString(if(wifi)"wifi" else "mobile",q.name).apply() }
+    // Default to WebRTC software AEC. Device processing remains an opt-in fallback.
+    fun systemEcho(c:Context)=prefs(c).getBoolean("system_echo",false)
+    fun setSystemEcho(c:Context,value:Boolean){prefs(c).edit().putBoolean("system_echo",value).apply()}
     fun wifi(c: Context):Boolean {
         val n=c.getSystemService(ConnectivityManager::class.java)
         val caps=n.getNetworkCapabilities(n.activeNetwork)
@@ -31,7 +34,7 @@ data class CallState(val active:Boolean=false,val status:String="Ready to call",
     val started:Long=0,val muted:Boolean=false,val camera:Boolean=false,val remoteCamera:Boolean=false,val cameraFront:Boolean=true,val switchingCamera:Boolean=false,
     val route:String="Speaker",val routes:List<Pair<Int,String>> = emptyList(),val local:VideoTrack?=null,
     val remote:VideoTrack?=null,val invite:String?=null,val shareId:Long=0,val metrics:String="",
-    val avSync:String="",val quality:String="",val contact:Contact=Contact("private","Private Room"),val canInvite:Boolean=false)
+    val avSync:String="",val audioDiagnostics:String="",val quality:String="",val contact:Contact=Contact("private","Private Room"),val canInvite:Boolean=false)
 object Calls {
     val state=MutableStateFlow(CallState())
     var engine:CallEngine?=null

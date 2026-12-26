@@ -222,10 +222,11 @@ class MainActivity:ComponentActivity(){
                             BackHandler{settings=false}
                             var wifi by remember{mutableStateOf(Preferences.quality(this@MainActivity,true))}
                             var mobile by remember{mutableStateOf(Preferences.quality(this@MainActivity,false))}
+                            var systemEcho by remember{mutableStateOf(Preferences.systemEcho(this@MainActivity))}
                             SettingsScreen(account.username,account.devices,wifi,mobile,roomPassword.isNotEmpty(),account.busy,account.message,{account.message=""},{settings=false},
                                 onSignOut={account.signOut()},onRemoveDevice={account.removeDevice(it)},
                                 onQuality={onWifi,q->Preferences.setQuality(this@MainActivity,onWifi,q);if(onWifi)wifi=q else mobile=q},
-                                onForgetRoom={SecretStore.clear(this@MainActivity);roomPassword=""},onMicTest={microphoneTest=true},
+                                onForgetRoom={SecretStore.clear(this@MainActivity);roomPassword=""},onMicTest={microphoneTest=true},systemEcho=systemEcho,onSystemEcho={Preferences.setSystemEcho(this@MainActivity,it);systemEcho=it},
                                 notifications={if(account.token.isNotEmpty())SettingRow(androidx.compose.material.icons.Icons.Outlined.Notifications,"Call notifications",notificationStatus,false){
                                     TextAction(if(registered)"Test" else "Enable",onClick={
                                         if(registered)scope.launch{
