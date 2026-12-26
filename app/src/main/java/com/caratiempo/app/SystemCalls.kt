@@ -98,6 +98,9 @@ internal object SystemCalls {
                     putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, handle(c))
                     putBundle(TelecomManager.EXTRA_OUTGOING_CALL_EXTRAS, extras(id))
                 })
+            } catch (e: SecurityException) {
+                // MANAGE_OWN_CALLS authorizes our self-managed account, but an OEM may still deny it.
+                entries.remove(id); log(e)
             } catch (e: Exception) { entries.remove(id); log(e) }
         }
     }
