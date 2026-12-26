@@ -203,7 +203,7 @@ internal fun shortTime(context:android.content.Context)=android.text.format.Date
         }
         Column(Modifier.align(Alignment.TopCenter).padding(top=u*26,start=u*42,end=u*42),horizontalAlignment=Alignment.CenterHorizontally){
             Label(displayName(state.contact.name),22.sp,FontWeight.Bold,modifier=Modifier.semantics{heading()})
-            Label(if(!state.connected)callText(state) else if(state.muted)"Muted, ${clock(seconds)}" else clock(seconds),14.sp)
+            Label(if(!state.connected||state.status=="Connection restored")callText(state) else if(state.muted)"Muted, ${clock(seconds)}" else clock(seconds),14.sp)
             Label(network,10.sp,color=Quiet)
         }
         Round(if(state.muted)Icons.Rounded.MicOff else Icons.Rounded.Mic,if(state.muted)"Unmute" else "Mute",u*58,if(state.muted)Color.White else Idle,if(state.muted)DarkInk else Color.White,Modifier.offset(u*28,u*86),ready,onMute)

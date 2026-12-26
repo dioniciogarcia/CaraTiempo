@@ -21,6 +21,8 @@ internal object CallNetwork {
     private var completion:((WifiPhase)->Unit)?=null
     val status=MutableStateFlow("System network")
     val onWifi get()=bound!=null
+    /** Tells a running call that it is on another network now. */
+    var moved:(()->Unit)?=null
     var serviceOwned=false
         private set
 
@@ -40,6 +42,8 @@ internal object CallNetwork {
         val cb=object:ConnectivityManager.NetworkCallback(){
             override fun onCapabilitiesChanged(network:Network,caps:NetworkCapabilities){
                 if(callback!==this||bound!=null)return
+                // The call already found its way through the phone; moving it back would only interrupt it again.
+                if(serviceOwned&&Calls.state.value.connected)return
                 if(!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)||
                     !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))return
                 if(!runCatching{cm.bindProcessToNetwork(network)}.getOrDefault(false))return
@@ -51,18 +55,23 @@ internal object CallNetwork {
                 timer=Runnable{if(callback===this&&!serviceOwned)stop(WifiPhase.Idle)}
                 timer?.let{handler.postDelayed(it,20000L)}
                 completion?.invoke(WifiPhase.Ready)
+                moved?.invoke()
             }
             override fun onLost(network:Network){
                 if(callback!==this||bound!=network)return
-                val owned=serviceOwned
-                val done=completion
-                release()
-                serviceOwned=owned
+                if(!serviceOwned){stop(WifiPhase.Unavailable);status.value="Wi-Fi lost · system";return}
+                // A call goes on through the phone if it can. Wi-Fi gets a minute to come back in case it cannot.
+                runCatching{cm.bindProcessToNetwork(null)}
+                bound=null
+                runCatching{AccountApi.resetConnections()}
                 status.value="Wi-Fi lost · system"
-                if(!owned)done?.invoke(WifiPhase.Unavailable)
+                timer?.let{handler.removeCallbacks(it)}
+                timer=Runnable{if(callback===this&&bound==null){callback=null;runCatching{cm.unregisterNetworkCallback(this)}}}
+                timer?.let{handler.postDelayed(it,60000L)}
+                moved?.invoke()
             }
             override fun onUnavailable(){
-                if(callback===this&&bound==null)stop(WifiPhase.Unavailable)
+                if(callback===this&&bound==null&&!serviceOwned)stop(WifiPhase.Unavailable)
             }
         }
         callback=cb

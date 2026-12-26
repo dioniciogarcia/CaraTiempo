@@ -108,7 +108,7 @@ import kotlinx.coroutines.delay
         Column(Modifier.align(Alignment.Center).padding(bottom=88.dp),horizontalAlignment=Alignment.CenterHorizontally){
             Orb(person,!state.connected)
             Label(person.label,40.sp,FontWeight.ExtraBold,Color.White,Modifier.padding(top=24.dp).semantics{heading()},lines=1)
-            Label(if(!state.connected)Tiles.callText(state.status,answering) else if(state.muted)"Muted, ${Tiles.clock(seconds)}" else Tiles.clock(seconds),20.sp,FontWeight.Medium,Color(0xFFDCE6F5))
+            Label(if(!state.connected||state.status=="Connection restored")Tiles.callText(state.status,answering) else if(state.muted)"Muted, ${Tiles.clock(seconds)}" else Tiles.clock(seconds),20.sp,FontWeight.Medium,Color(0xFFDCE6F5))
         }
         Column(Modifier.align(Alignment.BottomCenter).padding(bottom=SafeY),horizontalAlignment=Alignment.CenterHorizontally){
             if(state.audioInfo.isNotBlank()&&!sound)Label(state.audioInfo,13.sp,color=Color(0xFFC6D2E4),align=TextAlign.Center,lines=1,modifier=Modifier.padding(bottom=10.dp,start=SafeX,end=SafeX))

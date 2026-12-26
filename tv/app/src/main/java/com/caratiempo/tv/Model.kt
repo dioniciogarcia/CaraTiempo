@@ -18,7 +18,7 @@ data class CallState(val active:Boolean=false,val status:String="Ready",val conn
     val audioInfo:String="",val metrics:String="",val contact:Contact=Contact("","Voice call"))
 object Calls {
     val state=MutableStateFlow(CallState())
-    var engine:CallEngine?=null
+    internal var engine:CallEngine?=null
     fun update(block:(CallState)->CallState){state.update(block)}
 }
 
