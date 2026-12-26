@@ -77,6 +77,7 @@ internal object CallNotifications {
         changed.update{it+1}
         channels(c)
         if(!allowed(c))return
+        if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return
         val name=data["name"].orEmpty().take(24)
         val call=type=="call"
         val video=data["video"]=="true"
