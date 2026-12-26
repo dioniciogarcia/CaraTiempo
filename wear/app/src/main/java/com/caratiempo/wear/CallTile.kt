@@ -16,7 +16,7 @@ import androidx.wear.tiles.TileBuilders
 import androidx.wear.tiles.TileService
 import com.google.common.util.concurrent.ListenableFuture
 
-/** Swipe from the watch face, tap a person, and the call starts. */
+/** Swipe from the watch face and tap a person to open their profile, ready to call. */
 class CallTile:TileService(){
     private fun <T> now(value:T):ListenableFuture<T> = CallbackToFutureAdapter.getFuture{it.set(value);"tile"}
     override fun onTileRequest(request:RequestBuilders.TileRequest):ListenableFuture<TileBuilders.Tile> =
@@ -35,9 +35,9 @@ class CallTile:TileService(){
     private fun round(color:Int,radius:Float)=M.Background.Builder().setColor(argb(color)).setCorner(M.Corner.Builder().setRadius(dp(radius)).build()).build()
     private fun space(height:Float)=L.Spacer.Builder().setHeight(dp(height)).setWidth(dp(1f)).build()
     private fun person(c:Contact):L.LayoutElement{
-        val name=displayName(c.name)
+        val name=displayName(c.name).substringBefore(' ')
         return L.Column.Builder().setWidth(dp(62f)).setHorizontalAlignment(L.HORIZONTAL_ALIGN_CENTER)
-            .setModifiers(M.Modifiers.Builder().setClickable(open(c)).setSemantics(M.Semantics.Builder().setContentDescription("Call $name").build()).build())
+            .setModifiers(M.Modifiers.Builder().setClickable(open(c)).setSemantics(M.Semantics.Builder().setContentDescription("Open $name").build()).build())
             .addContent(L.Box.Builder().setWidth(dp(54f)).setHeight(dp(54f)).setModifiers(M.Modifiers.Builder().setBackground(round(0xFF2A4372.toInt(),27f)).build()).addContent(text(name.take(1),23f,0xFFE3EEFF.toInt())).build())
             .addContent(space(4f)).addContent(text(name,13f,0xFFFFFFFF.toInt())).build()
     }

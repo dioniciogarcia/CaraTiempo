@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.Watch
 import androidx.compose.material.icons.rounded.*
@@ -93,9 +94,12 @@ internal fun callText(state:CallState):String=when{
         Box(contentAlignment=Alignment.Center){Icon(icon,null,Modifier.size(size*.45f),tint=tint)}
     }
 }
-@Composable private fun Pill(text:String,container:Color=Blue,modifier:Modifier=Modifier,enabled:Boolean=true,onClick:()->Unit){
+@Composable internal fun Pill(text:String,container:Color=Blue,modifier:Modifier=Modifier,enabled:Boolean=true,icon:ImageVector?=null,size:TextUnit=16.sp,onClick:()->Unit){
     Surface(onClick=onClick,enabled=enabled,shape=RoundedCornerShape(50),color=if(enabled)container else container.copy(alpha=.45f),modifier=modifier.heightIn(min=48.dp)){
-        Box(Modifier.padding(horizontal=18.dp,vertical=8.dp),contentAlignment=Alignment.Center){Label(text,16.sp,FontWeight.SemiBold,if(enabled)Color.White else Color.White.copy(alpha=.6f))}
+        Row(Modifier.padding(horizontal=18.dp,vertical=8.dp),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){
+            if(icon!=null){Icon(icon,null,Modifier.size(20.dp),tint=Color.White);Spacer(Modifier.width(7.dp))}
+            Label(text,size,FontWeight.SemiBold,if(enabled)Color.White else Color.White.copy(alpha=.6f))
+        }
     }
 }
 @Composable private fun Night(){
@@ -111,7 +115,7 @@ internal fun callText(state:CallState):String=when{
 /** "10:42", in the watch's own 12 or 24 hour setting. */
 internal fun shortTime(context:android.content.Context)=android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date()).filter{it.isDigit()||it==':'}
 /** A list that follows the round edge and the watch's touch bezel. */
-@Composable private fun WatchList(content:ScalingLazyListScope.()->Unit){
+@Composable internal fun WatchList(content:ScalingLazyListScope.()->Unit){
     val list=rememberScalingLazyListState(0)
     Box(Modifier.fillMaxSize().background(Color.Black)){
         ScalingLazyColumn(Modifier.fillMaxSize(),state=list,contentPadding=PaddingValues(start=11.dp,end=11.dp,top=8.dp,bottom=36.dp),
@@ -120,18 +124,18 @@ internal fun shortTime(context:android.content.Context)=android.text.format.Date
     }
 }
 
-@Composable internal fun HomeScreen(contacts:List<Contact>,loaded:Boolean,busy:Boolean,notice:String,username:String,footer:String,onCall:(Contact)->Unit,onMicTest:()->Unit,onSignOut:()->Unit){
+@Composable internal fun HomeScreen(contacts:List<Contact>,loaded:Boolean,busy:Boolean,notice:String,username:String,footer:String,onOpen:(Contact)->Unit,onMicTest:()->Unit,onSignOut:()->Unit){
     WatchList{
         item{Label("CaraTiempo",17.sp,FontWeight.Bold,modifier=Modifier.padding(bottom=3.dp).semantics{heading()})}
         if(notice.isNotEmpty())item{Label(notice,13.sp,color=Quiet,lines=4,modifier=Modifier.padding(horizontal=14.dp,vertical=3.dp))}
         if(contacts.isEmpty())item{Label(if(loaded)"Add contacts on your phone. They appear here." else "Loading contacts…",14.sp,color=Quiet,lines=4,modifier=Modifier.padding(horizontal=14.dp,vertical=10.dp))}
         items(contacts,key={it.id}){c->
             val name=displayName(c.name)
-            Surface(onClick={onCall(c)},enabled=!busy,shape=RoundedCornerShape(50),color=RowBlue,modifier=Modifier.fillMaxWidth().heightIn(min=52.dp).semantics{contentDescription="Call $name"}){
+            Surface(onClick={onOpen(c)},enabled=!busy,shape=RoundedCornerShape(50),color=RowBlue,modifier=Modifier.fillMaxWidth().heightIn(min=52.dp).semantics{contentDescription="Open $name"}){
                 Row(Modifier.padding(start=7.dp,end=15.dp),verticalAlignment=Alignment.CenterVertically){
-                    Initial(name,38.dp);Spacer(Modifier.width(10.dp))
+                    Box(Modifier.size(38.dp).clip(CircleShape)){Initial(name,38.dp);Photo(c,PhotoStore.AVATAR,Modifier.fillMaxSize())};Spacer(Modifier.width(10.dp))
                     Label(name,16.sp,FontWeight.SemiBold,modifier=Modifier.weight(1f),align=TextAlign.Start);Spacer(Modifier.width(6.dp))
-                    Icon(Icons.Rounded.Call,null,Modifier.size(19.dp),tint=Sky)
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight,null,Modifier.size(19.dp),tint=Dim)
                 }
             }
         }
@@ -167,7 +171,7 @@ internal fun shortTime(context:android.content.Context)=android.text.format.Date
 }
 
 /** Places round controls by the same proportions on the 40 mm and 44 mm watch. */
-@Composable private fun Dial(content:@Composable BoxScope.(unit:Dp)->Unit){
+@Composable internal fun Dial(content:@Composable BoxScope.(unit:Dp)->Unit){
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)){content(minOf(maxWidth,maxHeight)/225f)}
 }
 @Composable internal fun IncomingScreen(name:String,onJoin:()->Unit,onDecline:()->Unit){
@@ -180,28 +184,6 @@ internal fun shortTime(context:android.content.Context)=android.text.format.Date
         }
         Round(Icons.Rounded.CallEnd,"Decline",u*68,EndRed,modifier=Modifier.offset(u*33,u*113),onClick=onDecline)
         Round(Icons.Rounded.Call,"Join",u*68,Blue,modifier=Modifier.offset(u*124,u*113),onClick=onJoin)
-    }
-}
-@Composable internal fun WifiPrompt(phase:WifiPhase,onRetry:()->Unit,onSettings:()->Unit,onPhone:()->Unit,onContinue:()->Unit,onCancel:()->Unit){
-    WatchList{
-        item{Label("Watch Wi-Fi",17.sp,FontWeight.Bold,modifier=Modifier.semantics{heading()})}
-        when(phase){
-            WifiPhase.Connecting->{
-                item{Label("Connecting to Wi-Fi…",15.sp,color=Sky,lines=3)}
-            }
-            WifiPhase.Ready->{
-                item{Label("Wi-Fi is ready.",14.sp,color=Sky,lines=2)}
-                item{Label("Tap Continue to start the call.",13.sp,color=Quiet,lines=3)}
-                item{Pill("Continue",onClick=onContinue)}
-            }
-            WifiPhase.Unavailable->{
-                item{Label("No internet on watch Wi-Fi. Connect in settings or use your phone.",13.sp,color=Quiet,lines=5,modifier=Modifier.padding(horizontal=12.dp))}
-                item{Pill("Wi-Fi settings",onClick=onSettings)}
-                item{Pill("Retry Wi-Fi",RowBlue,onClick=onRetry)}
-            }
-        }
-        item{Pill("Use phone",RowBlue,onClick=onPhone)}
-        item{Pill("Cancel",RowBlue,onClick=onCancel)}
     }
 }
 @Composable internal fun CallScreen(state:CallState,now:Long,ready:Boolean,onMute:()->Unit,onSound:()->Unit,onEnd:()->Unit){

@@ -6,7 +6,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
 const val BASE = "https://private-voice-room.dioniciogarcia.workers.dev"
-data class Contact(val id:String,val name:String)
+/** [name] is what people see; [photo] is the version of the picture to show. */
+data class Contact(val id:String,val name:String,val username:String="",val photo:String="")
 object Preferences {
     fun device(c:Context):String {
         val p=c.getSharedPreferences("wear-device",Context.MODE_PRIVATE)

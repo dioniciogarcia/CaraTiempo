@@ -16,35 +16,52 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.withResumed
 import androidx.wear.ambient.AmbientLifecycleObserver
 import androidx.wear.compose.foundation.BasicSwipeToDismissBox
 import androidx.wear.compose.foundation.rememberSwipeToDismissBoxState
 import kotlinx.coroutines.delay
 
-private data class Dial(val token:String,val name:String,val contact:String="",val room:String="")
+/** Who is on screen; [room] is set when answering a call instead of placing one. */
+private data class Dial(val token:String,val contact:Contact,val room:String="")
 
 class MainActivity:ComponentActivity(){
+    private var profile by mutableStateOf<Dial?>(null)
+    private var wifiPhase by mutableStateOf(WifiPhase.Idle)
+    /** Call was tapped. Looking at a profile never starts one. */
+    private var calling by mutableStateOf(false)
+    private var viaPhone by mutableStateOf(false)
+    /** Handed to the call service; the photo stays until the call screen takes over. */
+    private var starting by mutableStateOf(false)
+    private var options by mutableStateOf(false)
     private var pending:Dial?=null
-    private var networkDial by mutableStateOf<Dial?>(null)
-    private var wifiPhase by mutableStateOf(WifiPhase.Connecting)
+    private var pendingPhone=false
     private var returningFromSettings=false
+    private fun show(dial:Dial,call:Boolean=false){
+        if(Calls.state.value.active||CallNetwork.serviceOwned||pending!=null)return
+        error="";calling=false;viaPhone=false;options=false;returningFromSettings=false
+        profile=dial
+        prepare(dial)
+        if(call)call(false)
+    }
     private fun prepare(dial:Dial){
-        networkDial=dial
         wifiPhase=WifiPhase.Connecting
-        CallDiagnostics.begin(this,"Requesting watch Wi-Fi")
-        // Never start a microphone foreground service inside a network callback.
-        // A visible Continue tap is the handoff from network preparation to the service.
+        CallDiagnostics.stage(this,"Requesting watch Wi-Fi")
+        // Never start a microphone foreground service inside a network callback: this only changes what is shown.
+        // The screen itself starts the call afterwards, and only when Call was tapped.
         try{
-            CallNetwork.request(this){ok->
-                if(networkDial!=dial)return@request
-                wifiPhase=if(ok)WifiPhase.Ready else WifiPhase.Unavailable
-                CallDiagnostics.stage(this,if(ok)"Watch Wi-Fi ready" else "Wi-Fi unavailable; awaiting choice")
+            CallNetwork.request(this){phase->
+                if(profile!=dial)return@request
+                wifiPhase=phase
+                if(phase==WifiPhase.Idle)calling=false
+                CallDiagnostics.stage(this,"Watch Wi-Fi: "+phase.name)
             }
         }catch(e:Exception){
             CallNetwork.release()
@@ -52,11 +69,16 @@ class MainActivity:ComponentActivity(){
             CallDiagnostics.finish(this,"Wi-Fi request failed: "+e.javaClass.simpleName)
         }
     }
-    private fun cancelNetwork(){
-        networkDial=null
+    private fun close(){
+        profile=null
+        calling=false
+        options=false
         returningFromSettings=false
-        CallNetwork.release()
-        CallDiagnostics.finish(this)
+        if(!CallNetwork.serviceOwned){CallNetwork.release();CallDiagnostics.finish(this)}
+    }
+    private fun cancel(){
+        // Someone who is ringing goes back to the ringing screen; otherwise the profile stays.
+        if(profile?.room?.isNotEmpty()==true)close() else{calling=false;CallDiagnostics.finish(this)}
     }
     private fun wifiSettings(){
         CallNetwork.release()
@@ -67,7 +89,7 @@ class MainActivity:ComponentActivity(){
             startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
         }catch(_:Exception){
             try{startActivity(Intent("com.google.android.clockwork.settings.connectivity.wifi.ADD_NETWORK_SETTINGS"))}
-            catch(_:Exception){returningFromSettings=false;error="Open Wi-Fi in watch settings, then retry."}
+            catch(_:Exception){returningFromSettings=false;error="Open Wi-Fi in the watch's settings, then try again."}
         }
     }
     override fun onResume(){
@@ -79,38 +101,55 @@ class MainActivity:ComponentActivity(){
         }
     }
     override fun onStop(){
-        if(networkDial!=null&&!returningFromSettings){
+        // Leaving the app gives up the wait, so a call can never start later by surprise.
+        if(profile!=null&&!returningFromSettings&&!CallNetwork.serviceOwned){
             CallNetwork.release()
-            wifiPhase=WifiPhase.Unavailable
+            wifiPhase=WifiPhase.Idle
+            calling=false
+            CallDiagnostics.finish(this)
         }
         super.onStop()
     }
     override fun onDestroy(){
-        if(networkDial!=null)cancelNetwork()
+        if(profile!=null)close()
         super.onDestroy()
     }
     private var error by mutableStateOf("")
     private val permissions=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){
         val dial=pending;pending=null
-        if(dial!=null&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)prepare(dial)
-        else error="Allow microphone access to call."
+        if(dial==null||profile!=dial)return@registerForActivityResult
+        if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)go(dial,pendingPhone)
+        else error="Allow the microphone to call"
     }
-    private fun launch(dial:Dial){
-        if(networkDial!=dial||!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))return
-        CallDiagnostics.stage(this,"Starting call after network choice")
-        networkDial=null
-        CallNetwork.claimForService()
-        try{
-            startForegroundService(Intent(this,CallService::class.java).putExtra("token",dial.token).putExtra("name",dial.name).putExtra("contact",dial.contact).putExtra("room",dial.room))
-        }catch(e:Exception){CallNetwork.release();CallDiagnostics.finish(this,"Microphone service start failed: "+e.javaClass.simpleName);error="Open CaraTiempo and try again."}
-    }
-    private fun dial(dial:Dial){
-        if(Calls.state.value.active||CallNetwork.serviceOwned||pending!=null||networkDial!=null)return
+    private fun call(phone:Boolean){
+        val dial=profile?:return
+        if(calling&&wifiPhase!=WifiPhase.Unavailable||starting||pending!=null)return
         error=""
         val required=mutableListOf(Manifest.permission.RECORD_AUDIO,Manifest.permission.BLUETOOTH_CONNECT)
         if(Build.VERSION.SDK_INT>=33)required.add(Manifest.permission.POST_NOTIFICATIONS)
         val missing=required.filter{checkSelfPermission(it)!=PackageManager.PERMISSION_GRANTED}
-        if(missing.isEmpty())prepare(dial)else{pending=dial;permissions.launch(missing.toTypedArray())}
+        if(missing.isEmpty())go(dial,phone)else{pending=dial;pendingPhone=phone;permissions.launch(missing.toTypedArray())}
+    }
+    private fun go(dial:Dial,phone:Boolean){
+        CallDiagnostics.begin(this,if(phone)"Calling through the phone" else "Waiting for watch Wi-Fi")
+        viaPhone=phone
+        calling=true
+        if(phone)CallNetwork.release()
+        else if(wifiPhase==WifiPhase.Idle||wifiPhase==WifiPhase.Unavailable)prepare(dial)
+    }
+    private fun retry(){options=false;error="";profile?.let{prepare(it)}}
+    private fun launch(dial:Dial){
+        if(profile!=dial||!calling||starting||!(viaPhone||CallNetwork.onWifi)||!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))return
+        CallDiagnostics.stage(this,"Starting call after network choice")
+        starting=true
+        CallNetwork.claimForService()
+        try{
+            startForegroundService(Intent(this,CallService::class.java).putExtra("token",dial.token).putExtra("name",dial.contact.name)
+                .putExtra("contact",if(dial.room.isEmpty())dial.contact.id else "").putExtra("room",dial.room))
+        }catch(e:Exception){
+            CallNetwork.release();starting=false;profile=null;calling=false
+            CallDiagnostics.finish(this,"Microphone service start failed: "+e.javaClass.simpleName);error="Open CaraTiempo and try again."
+        }
     }
     private var resting by mutableStateOf(false)
     private var minute by mutableLongStateOf(0)
@@ -142,18 +181,46 @@ class MainActivity:ComponentActivity(){
                 var sound by remember{mutableStateOf(false)}
                 var micTest by remember{mutableStateOf(false)}
                 var now by remember{mutableLongStateOf(System.currentTimeMillis())}
-                LaunchedEffect(account.token,state.active,networkDial,owner){
-                    if(!state.active&&networkDial==null)owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED){account.poll()}
+                val placing=starting||calling&&(viaPhone||wifiPhase!=WifiPhase.Unavailable)
+                val home=rememberSaveableStateHolder()
+                LaunchedEffect(account.token,state.active,placing,owner){
+                    if(!state.active&&!placing)owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED){account.poll()}
                 }
                 LaunchedEffect(state.connected,state.started,resting){while(state.connected&&!resting){now=System.currentTimeMillis();delay(1000)}}
                 LaunchedEffect(state.active){if(state.active)micTest=false else sound=false}
+                LaunchedEffect(profile,calling,viaPhone,wifiPhase,resting){
+                    val dial=profile
+                    if(dial==null||!calling||resting||!(viaPhone||wifiPhase==WifiPhase.Ready))return@LaunchedEffect
+                    delay(300)
+                    owner.lifecycle.withResumed{launch(dial)}
+                }
+                LaunchedEffect(starting,state.active){
+                    if(!starting)return@LaunchedEffect
+                    if(!state.active)delay(2000)
+                    starting=false;calling=false;profile=null
+                }
+                LaunchedEffect(account.token){if(account.token.isEmpty()&&profile!=null)close()}
                 LaunchedEffect(shortcut){
                     val id=shortcut?:return@LaunchedEffect
                     shortcut=null
-                    account.contacts.firstOrNull{it.id==id}?.takeIf{account.token.isNotEmpty()}?.let{dial(Dial(account.token,it.name,contact=it.id))}
+                    account.contacts.firstOrNull{it.id==id}?.takeIf{account.token.isNotEmpty()}?.let{show(Dial(account.token,it))}
                 }
                 val ringing=account.incoming.firstOrNull()
-                Box(Modifier.fillMaxSize().background(Color.Black)){
+                val shown=profile
+                val profileView:@Composable ()->Unit={
+                    if(shown!=null){
+                        // Shown fresh, so a photo or name changed on the phone appears here too.
+                        val contact=account.contacts.firstOrNull{it.id==shown.contact.id}?:shown.contact
+                        val leave={if(options)options=false else close()}
+                        BackHandler{leave()}
+                        key(shown,options){BasicSwipeToDismissBox(onDismissed={leave()},state=rememberSwipeToDismissBoxState()){background->
+                            if(background)Box(Modifier.fillMaxSize().background(Color.Black))
+                            else if(options)WifiOptions(error,{retry()},{wifiSettings()},{options=false;error=""})
+                            else ProfileScreen(contact,if(viaPhone&&calling)WifiPhase.Ready else wifiPhase,calling,shown.room.isNotEmpty(),error,{call(false)},{call(true)},{error="";options=true},{cancel()})
+                        }}
+                    }
+                }
+                CompositionLocalProvider(LocalPhotos provides account.photos){Box(Modifier.fillMaxSize().background(Color.Black)){
                     when{
                         resting->RestingScreen(state,remember(minute){shortTime(this@MainActivity)})
                         state.active&&sound->{
@@ -163,15 +230,10 @@ class MainActivity:ComponentActivity(){
                             }
                         }
                         state.active->CallScreen(state,now,Calls.engine!=null,{Calls.engine?.mute()},{sound=true}){startService(Intent(this@MainActivity,CallService::class.java).setAction("end"))}
-                        networkDial!=null->{
-                            BackHandler{cancelNetwork()}
-                            WifiPrompt(wifiPhase,{networkDial?.let{prepare(it)}},{wifiSettings()},
-                                {networkDial?.let{CallNetwork.release();launch(it)}},
-                                {networkDial?.let{if(CallNetwork.onWifi)launch(it) else prepare(it)}},
-                                {cancelNetwork()})
-                        }
+                        shown!=null&&placing->profileView()
                         account.token.isEmpty()->SignInScreen(account.busy,error.ifEmpty{account.message}){name,password->account.signIn(name,password)}
-                        ringing!=null->IncomingScreen(ringing.name,{dial(Dial(account.token,ringing.name,room=ringing.id))}){account.decline(ringing)}
+                        ringing!=null&&shown?.room.isNullOrEmpty()->IncomingScreen(ringing.name,{show(Dial(account.token,account.contacts.firstOrNull{it.username.isNotEmpty()&&it.username==ringing.username}?:Contact("",ringing.name,ringing.username),ringing.id),call=true)}){account.decline(ringing)}
+                        shown!=null->profileView()
                         // An incoming call takes over from the test, which stops by itself.
                         micTest->BasicSwipeToDismissBox(onDismissed={micTest=false},state=rememberSwipeToDismissBoxState()){background->
                             if(background)Box(Modifier.fillMaxSize().background(Color.Black)) else MicTestScreen{micTest=false}
@@ -179,12 +241,12 @@ class MainActivity:ComponentActivity(){
                         else->{
                             val ended=state.status.takeUnless{it=="Ready"||it=="Call ended"}.orEmpty()
                             val last=CallDiagnostics.report(this@MainActivity)
-                            HomeScreen(account.contacts,account.loaded,account.busy,error.ifEmpty{account.message.ifEmpty{ended}},account.username,
+                            home.SaveableStateProvider("home"){HomeScreen(account.contacts,account.loaded,account.busy,error.ifEmpty{account.message.ifEmpty{ended}},account.username,
                                 "Open the app to see incoming calls.\nVersion ${BuildConfig.VERSION_NAME}"+if(last.isEmpty())"" else "\nLast call: $last",
-                                {dial(Dial(account.token,it.name,contact=it.id))},{micTest=true},{account.signOut()})
+                                {error="";show(Dial(account.token,it))},{micTest=true},{account.signOut()})}
                         }
                     }
-                }
+                }}
             }
         }
     }

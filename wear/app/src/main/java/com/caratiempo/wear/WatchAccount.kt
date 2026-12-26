@@ -12,11 +12,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-internal data class Ringing(val id:String,val name:String)
+internal data class Ringing(val id:String,val name:String,val username:String="")
 
 /** The signed-in account as the watch screens see it. */
 internal class WatchAccount(private val context:Context,private val scope:CoroutineScope){
     var token by mutableStateOf(SecretStore.read(context,"account_session"));private set
+    val photos=PhotoStore(context){token}
     var username by mutableStateOf("");private set
     var contacts by mutableStateOf(QuickContacts.read(context));private set
     var incoming by mutableStateOf(emptyList<Ringing>());private set
@@ -27,7 +28,7 @@ internal class WatchAccount(private val context:Context,private val scope:Corout
 
     private fun clear(){
         SecretStore.clear(context,"account_session");QuickContacts.save(context,emptyList())
-        token="";username="";contacts=emptyList();incoming=emptyList();loaded=false
+        token="";photos.clear();username="";contacts=emptyList();incoming=emptyList();loaded=false
     }
     private fun handle(e:Exception){
         if(e is AccountError&&e.status==401&&token.isNotEmpty())clear()
@@ -40,12 +41,13 @@ internal class WatchAccount(private val context:Context,private val scope:Corout
     }
     private suspend fun refresh(credential:String){
         val me=AccountApi.request("me",credential).getString("username")
-        val people=AccountApi.request("friends",credential).optJSONArray("friends").objects().filter{it.optString("status")=="accepted"}.map{Contact(it.getString("id"),it.getString("username"))}
+        val people=AccountApi.request("friends",credential).optJSONArray("friends").objects().filter{it.optString("status")=="accepted"}.map{val user=it.getString("username");Contact(it.getString("id"),it.optString("displayName").ifBlank{user},user,it.optString("photo"))}
         // The watch has no camera, so it only answers voice calls.
-        val calls=AccountApi.request("calls",credential).optJSONArray("calls").objects().filter{it.optInt("video")==0}.map{Ringing(it.getString("id"),it.getString("username"))}
+        val calls=AccountApi.request("calls",credential).optJSONArray("calls").objects().filter{it.optInt("video")==0}.map{val user=it.getString("username");Ringing(it.getString("id"),it.optString("displayName").ifBlank{user},user)}
         if(token==credential){
             username=me;incoming=calls.filter{it.id !in handled};loaded=true
             if(people!=contacts){contacts=people;QuickContacts.save(context,people)}
+            photos.keep(people.map{it.photo}.toSet())
             if(message.startsWith("No connection"))message=""
         }
     }
@@ -75,9 +77,9 @@ internal class WatchAccount(private val context:Context,private val scope:Corout
 /** Names for the quick-call tile. The key stops other apps from starting calls through the tile's shortcut. */
 internal object QuickContacts{
     private fun prefs(c:Context)=c.getSharedPreferences("quick-contacts",Context.MODE_PRIVATE)
-    fun read(c:Context):List<Contact> = runCatching{JSONArray(prefs(c).getString("list","[]")).objects().map{Contact(it.getString("id"),it.getString("name"))}}.getOrDefault(emptyList())
+    fun read(c:Context):List<Contact> = runCatching{JSONArray(prefs(c).getString("list","[]")).objects().map{Contact(it.getString("id"),it.getString("name"),it.optString("username"),it.optString("photo"))}}.getOrDefault(emptyList())
     fun save(c:Context,list:List<Contact>){
-        prefs(c).edit().putString("list",JSONArray(list.map{JSONObject().put("id",it.id).put("name",it.name)}).toString()).apply()
+        prefs(c).edit().putString("list",JSONArray(list.map{JSONObject().put("id",it.id).put("name",it.name).put("username",it.username).put("photo",it.photo)}).toString()).apply()
         runCatching{androidx.wear.tiles.TileService.getUpdater(c).requestUpdate(CallTile::class.java)}
     }
     fun key(c:Context):String=prefs(c).getString("key",null)?:UUID.randomUUID().toString().also{prefs(c).edit().putString("key",it).apply()}

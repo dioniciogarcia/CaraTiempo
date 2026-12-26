@@ -9,7 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
 
-internal enum class WifiPhase { Connecting, Ready, Unavailable }
+internal enum class WifiPhase { Idle, Connecting, Ready, Unavailable }
 
 /** Main-thread, call-scoped Wi-Fi lease. Never changes the user's global Wi-Fi or Bluetooth settings. */
 internal object CallNetwork {
@@ -18,7 +18,7 @@ internal object CallNetwork {
     private var callback:ConnectivityManager.NetworkCallback?=null
     private var bound:Network?=null
     private var timer:Runnable?=null
-    private var completion:((Boolean)->Unit)?=null
+    private var completion:((WifiPhase)->Unit)?=null
     val status=MutableStateFlow("System network")
     val onWifi get()=bound!=null
     var serviceOwned=false
@@ -30,12 +30,13 @@ internal object CallNetwork {
         timer?.let{handler.removeCallbacks(it)};timer=null
     }
 
-    fun request(context:Context,onReady:(Boolean)->Unit){
+    /** Reports Ready once, then Idle if nobody used it in time, or Unavailable if it never came or was lost. */
+    fun request(context:Context,onPhase:(WifiPhase)->Unit){
         release()
         val cm=runCatching{context.applicationContext.getSystemService(ConnectivityManager::class.java)}.getOrNull()
-        if(cm==null){onReady(false);return}
+        if(cm==null){onPhase(WifiPhase.Unavailable);return}
         manager=cm
-        completion=onReady
+        completion=onPhase
         val cb=object:ConnectivityManager.NetworkCallback(){
             override fun onCapabilitiesChanged(network:Network,caps:NetworkCapabilities){
                 if(callback!==this||bound!=null)return
@@ -47,9 +48,9 @@ internal object CallNetwork {
                 timer?.let{handler.removeCallbacks(it)};timer=null
                 status.value="Watch Wi-Fi"
                 // A ready but backgrounded preparation must not hold the radio indefinitely.
-                timer=Runnable{if(callback===this&&!serviceOwned)fail()}
+                timer=Runnable{if(callback===this&&!serviceOwned)stop(WifiPhase.Idle)}
                 timer?.let{handler.postDelayed(it,20000L)}
-                completion?.invoke(true)
+                completion?.invoke(WifiPhase.Ready)
             }
             override fun onLost(network:Network){
                 if(callback!==this||bound!=network)return
@@ -58,10 +59,10 @@ internal object CallNetwork {
                 release()
                 serviceOwned=owned
                 status.value="Wi-Fi lost · system"
-                if(!owned)done?.invoke(false)
+                if(!owned)done?.invoke(WifiPhase.Unavailable)
             }
             override fun onUnavailable(){
-                if(callback===this&&bound==null)fail()
+                if(callback===this&&bound==null)stop(WifiPhase.Unavailable)
             }
         }
         callback=cb
@@ -71,15 +72,15 @@ internal object CallNetwork {
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 .build()
             cm.requestNetwork(request,cb,handler)
-            timer=Runnable{if(callback===cb&&bound==null)fail()}
+            timer=Runnable{if(callback===cb&&bound==null)stop(WifiPhase.Unavailable)}
             timer?.let{handler.postDelayed(it,12000L)}
-        }catch(_:Exception){fail()}
+        }catch(_:Exception){stop(WifiPhase.Unavailable)}
     }
 
-    private fun fail(){
+    private fun stop(phase:WifiPhase){
         val done=completion
         release()
-        done?.invoke(false)
+        done?.invoke(phase)
     }
 
     fun release(){

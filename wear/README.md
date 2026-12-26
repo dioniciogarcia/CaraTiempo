@@ -1,4 +1,8 @@
-# CaraTiempo Wear — 0.2.2 preview
+# CaraTiempo Wear — 0.3.0 preview
+
+0.3.0: tapping a contact, on the list or the tile, opens a full-screen profile with their photo (or initial) instead of calling. The profile requests watch Wi-Fi right away; Call uses it, or waits for it and then starts by itself. This replaces the separate Watch Wi-Fi page and its Continue tap. The microphone service is still never started inside a network callback: the network only changes the state, and the resumed, awake screen starts the service 300 ms later, only after Call was tapped. Unused Wi-Fi is released after 20 seconds or on leaving, and leaving cancels a waiting call. Contact photos and full names need website 0.8.0; photos are kept on the watch until signing out. **Not yet tried on a physical Watch7**, including the crash that led to the Continue tap in 0.2.2.
+
+## 0.2.2
 
 0.2.2: Wi-Fi preparation and microphone service startup are separate. After validated Wi-Fi becomes ready, tap Continue. Returning from watch settings offers Retry Wi-Fi. Network preparation now records a local diagnostic stage before the microphone service starts. Physical Watch7 crash verification is still needed.
 
@@ -11,7 +15,7 @@ New in 0.2.0: the redesigned look shared with the phone app; a full-screen incom
 A standalone, outgoing-first native Wear OS app with its own package ID (`com.caratiempo.wear`) and independent Gradle project. Uses the same deployed account and signaling API as the phone. No phone UI, backend or Cloudflare changes.
 
 - Sign in with the existing CaraTiempo account. The encrypted Android Keystore-backed session is registered as a separate Wear device. Contacts are loaded from the server; add contacts on the phone.
-- Tap a contact to place an audio-only call. No incoming push alerts, idle background service, periodic idle polling, camera, video encoders/decoders, or raw PCM transmission.
+- Tap a contact to open their profile, then Call to place an audio-only call. No incoming push alerts, idle background service, periodic idle polling, camera, video encoders/decoders, or raw PCM transmission.
 - During a call: mute, speaker/headset selection, hang up, active-call status, and periodic RTT. Native WebRTC mono Opus, a 32 kbps cap with DTX/FEC preferred, regular signaling lease pings, and microphone foreground service. The display may sleep normally. Android requires an ongoing foreground-service notification, not an incoming call alert.
 - Pair Bluetooth headphones directly with the watch. Android's communication audio routing selects the matching microphone automatically when a compatible headset is available. Split headphone output/watch microphone is deliberately not implemented.
 - Bluetooth-only Watch7 needs an internet route via Wi-Fi or the phone's network proxy. Direct media can be attempted, but ICE/NAT and watch networking determine whether a connection succeeds; TURN is required for some networks. Test Wi-Fi and phone Bluetooth relay separately.
