@@ -21,13 +21,13 @@ export class GroupSignal {
   if(a.state==='group-new'){
    if(m.type!=='join')return this.reject(s,'account');
    s.serializeAttachment({...a,state:'group-auth'});
-   const user=await this.auth(a,m,'authorize').catch(()=>null);
+   const user=await this.auth(a,m,'join').catch(()=>null);
    if(s.deserializeAttachment()?.state!=='group-auth'||s.readyState!==1)return;
    if(!user)return this.reject(s,'account');
    for(const p of this.peers()){
     const old=p.deserializeAttachment();
     if(Date.now()-old.seen>65_000)this.gone(p,'expired');
-    else if(old.userId===user.userId){if(old.deviceId!==user.deviceId)return this.reject(s,'deviceBusy');this.gone(p,'replaced')}
+    else if(old.userId===user.userId){if(old.deviceId!==user.deviceId&&!user.transferred)return this.reject(s,'deviceBusy');this.send(p,{type:'error',code:user.transferred?'transferred':'replaced'});this.gone(p,user.transferred?'transferred':'replaced')}
    }
    const others=this.peers();if(others.length>=4)return this.reject(s,'full');
    a={...a,...user,state:'group-ready',seen:Date.now()};s.serializeAttachment(a);

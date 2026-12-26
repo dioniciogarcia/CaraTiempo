@@ -53,7 +53,7 @@ abstract class CallHost:ComponentActivity(){
     }
     private fun launchCall(call:CallLaunch){
         if(call.group){
-            val go={startActivity(GroupCallActivity.intent(this,call.room))}
+            val go={startActivity(GroupCallActivity.intent(this,call.room,call.video))}
             val keyguard=getSystemService(KeyguardManager::class.java)
             if(!keyguard.isKeyguardLocked)go() else keyguard.requestDismissKeyguard(this,object:KeyguardManager.KeyguardDismissCallback(){
                 override fun onDismissSucceeded(){go()}
@@ -65,6 +65,7 @@ abstract class CallHost:ComponentActivity(){
     }
     /** Calls this person started. */
     internal fun start(call:CallLaunch)=withPermissions{ok->
+        if(GroupCallActivity.active){report("Return to the ongoing group call first.");return@withPermissions}
         if(ok)launchCall(call)
         else{
             Calls.update{it.copy(status="Microphone permission is required")}

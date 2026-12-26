@@ -62,7 +62,7 @@ async function api(path,body,credential=token){
  if(!response.ok){if(response.status===401&&credential&&token===credential)clear();throw Error(data.code==='busy'?t('busyNow'):data.error||t('unavailable'))}
  return data;
 }
-function clear(){clearSecurity();if(stored()===token)remember('');token='';confirmed=false;people=[];sessionStorage.removeItem('ct.token');sessionStorage.removeItem('ct.callContext');stopRinging();closeAll();document.body.classList.add('signed-out');$('login').hidden=false;$('lobby').hidden=true;$('wall').hidden=true;myPhoto='';photos.clear();home?.reset();sequence++;lastDirectory=0;document.title='CaraTiempo';$('username').value='';$('password').value='';friendSignature='';callSignature='';recents?.reset();for(const id of ['incoming','results','deviceList'])$(id).replaceChildren();$('incoming').hidden=true;updateInert()}
+function clear(){$('continueGroup').hidden=true;clearSecurity();if(stored()===token)remember('');token='';confirmed=false;people=[];sessionStorage.removeItem('ct.token');sessionStorage.removeItem('ct.callContext');stopRinging();closeAll();document.body.classList.add('signed-out');$('login').hidden=false;$('lobby').hidden=true;$('wall').hidden=true;myPhoto='';photos.clear();home?.reset();sequence++;lastDirectory=0;document.title='CaraTiempo';$('username').value='';$('password').value='';friendSignature='';callSignature='';recents?.reset();for(const id of ['incoming','results','deviceList'])$(id).replaceChildren();$('incoming').hidden=true;updateInert()}
 async function action(fn){if(busy)return;busy=true;sequence++;notice();try{await fn()}catch(e){notice(e.message&&e.name==='Error'?e.message:t('failed'))}finally{busy=false}}
 function button(label,fn,style='text'){const e=document.createElement('button');e.type='button';e.textContent=label;e.className=style;e.onclick=()=>action(fn);return e}
 function iconButton(icon,label,fn,style=''){const e=button('',fn,'round '+icon+' '+style);e.setAttribute('aria-label',label);return e}
@@ -173,6 +173,16 @@ async function refresh(directory=true){
  const result=await Promise.all(directory?[api('me'),api('friends'),api('calls?groups=1')]:[api('calls?groups=1')]);
  if(n!==sequence||token!==credential)return;
  const incoming=directory?result[2]:result[0];
+ if(directory){
+  const transfer=$('continueGroup');transfer.hidden=true;
+  try{
+   const active=(await api('calls/continuation')).call||(await api('groups/continuation')).call;
+   if(active&&token===credential&&!callOpen()){
+    transfer.hidden=false;transfer.textContent=lang==='es'?'Continuar llamada aquí':'Continue call here';
+    transfer.onclick=()=>action(async()=>{const r=await api(active.group?'groups/transfer':'calls/transfer',{id:active.id});join(r.id,active.group?t('newGroup'):labelOf(active),r.video,true,!!r.group)});
+   }
+  }catch{}
+ }
  if(directory){const [me,f,c]=result;if(document.activeElement!==$('displayName'))$('displayName').value=me.displayName||'';$('who').textContent='@'+me.username;$('accountName').textContent=labelOf(me);$('footName').textContent=labelOf(me);myPhoto=me.photo||'';setAvatars(me);document.body.classList.remove('signed-out');$('login').hidden=true;$('lobby').hidden=$('wall').hidden=false;directoryRev=c.history;renderFriends(f.friends);renderNotify();lastDirectory=Date.now();renderIncoming(c.calls);if(!confirmed){confirmed=true;keepOn((path,body)=>{if(token!==credential)throw Error('Session changed');return api(path,body,credential)},lang).catch(()=>{if(token===credential)confirmed=false})}}
  else renderIncoming(incoming.calls);
  // A finished call changes the tiles too, so the contacts are read again right away.

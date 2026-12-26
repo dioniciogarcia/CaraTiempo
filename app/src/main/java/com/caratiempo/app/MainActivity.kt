@@ -102,12 +102,22 @@ class MainActivity:CallHost(){
         setContent{
             CaraTheme{
                 val state by Calls.state.collectAsStateWithLifecycle()
+                val groupState by NativeGroups.state.collectAsStateWithLifecycle()
+                var continuation by remember{mutableStateOf<org.json.JSONObject?>(null)}
                 val owner=LocalLifecycleOwner.current
                 val videoPip=state.active&&(state.remoteCamera||state.camera)
                 LaunchedEffect(videoPip){updatePip(videoPip)}
                 LaunchedEffect(state.active,pip.value){if(pip.value&&!state.active)finish()}
                 val scope=rememberCoroutineScope()
                 val account=remember{AccountState(applicationContext,scope)}
+                LaunchedEffect(account.token,state.active,groupState.room,owner){
+                    if(account.token.isNotEmpty()&&!state.active&&groupState.room.isEmpty())owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
+                        while(true){
+                            continuation=runCatching{AccountApi.request("calls/continuation",account.token).optJSONObject("call")}.getOrNull()?:runCatching{AccountApi.request("groups/continuation",account.token).optJSONObject("call")}.getOrNull()
+                            delay(10000)
+                        }
+                    }else continuation=null
+                }
                 val dark=LocalPalette.current.dark
                 CompositionLocalProvider(LocalPhotos provides account.photos){
                 val alertChange by CallNotifications.changed.collectAsStateWithLifecycle()
@@ -190,6 +200,15 @@ class MainActivity:CallHost(){
                     if(recentsOpen&&!settings&&!state.active)owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){CallNotifications.hideMissed(this@MainActivity);if(recents.missed>0)recents.seen()}
                 }
                 val signedOut=account.token.isEmpty()
+                var ignoredTransfer by remember{mutableStateOf("")}
+                val ongoing=continuation
+                if(ongoing!=null&&!state.active&&groupState.room.isEmpty()&&!signedOut&&ongoing.optString("id")!=ignoredTransfer&&ringing==null){
+                    AlertDialog(onDismissRequest={ignoredTransfer=ongoing.optString("id")},title={Text("Continue call?")},text={Text("Move your active call from your other device to this phone.")},
+                        confirmButton={TextButton(onClick={ignoredTransfer=ongoing.optString("id");scope.launch{
+                            try{val r=AccountApi.request(if(ongoing.optBoolean("group"))"groups/transfer" else "calls/transfer",account.token,org.json.JSONObject().put("id",ongoing.optString("id")));start(CallLaunch(account.token,r.optBoolean("video"),r.getString("id"),ongoing.optString("displayName").ifBlank{ongoing.optString("username","Group call")},r.optBoolean("group")))}
+                            catch(e:Exception){account.message=e.message?:"Transfer unavailable"}
+                        }}){Text("Continue here")}},dismissButton={TextButton(onClick={ignoredTransfer=ongoing.optString("id")}){Text("Not now")}})
+                }
                 DisposableEffect(state.active){
                     applyCallWindow(state.active)
                     onDispose{applyCallWindow(false)}
@@ -242,6 +261,9 @@ class MainActivity:CallHost(){
                             else Text("CaraTiempo",color=Color.White)
                         }
                         state.active->ActiveCall(state)
+                        groupState.room.isNotEmpty()->androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(),contentAlignment=androidx.compose.ui.Alignment.Center){
+                            Button(onClick={startActivity(GroupCallActivity.intent(this@MainActivity,groupState.room,groupState.video))}){Text("Return to group call")}
+                        }
                         ringing!=null->IncomingScreen(ringing,answering!=null,onAccept={answer(ringing)},onDecline={decline(ringing)})
                         updating->{
                             BackHandler{updating=false}

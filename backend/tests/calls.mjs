@@ -106,6 +106,26 @@ await say(k.id,s2,{type:'leave'});assert.equal((await top(a)).status,'failed');
 // A seat whose phone vanished without closing does not make someone busy forever.
 k=await call(a,b);s1=await join(k.id,a);s2=await join(k.id,b);now+=70000;other=await call(c,b);assert.equal(other.code,200);await req('/api/calls/end',{id:other.id},c.token);await req('/api/calls/end',{id:k.id},a.token);await sent();
 
+// Same-account handoff: both caller and recipient, no extra invitation or history entry.
+const aPhone=await login('mateo','android','login'),watch=await login('lucy','wear','login');
+k=await call(a,b);s1=await join(k.id,a);s2=await join(k.id,b);await media(k.id,s1);
+assert.equal((await req('/api/calls/continuation',undefined,aPhone.token)).call.id,k.id);
+assert.equal((await req('/api/calls/transfer',{id:k.id},c.token)).code,409);
+assert.equal((await req('/api/calls/transfer',{id:k.id},aPhone.token)).code,200);
+assert.equal((await status(k.id,a)).mine,true);
+const newCaller=await join(k.id,aPhone);assert.equal(newCaller.messages[0].type,'joined');
+assert.equal(s1.messages.at(-1).code,'replaced');
+assert.equal((await req('/api/calls/end',{id:k.id},a.token)).answered,true);
+assert.equal((await status(k.id,b)).active,true);
+assert.equal((await join(k.id,a)).messages.at(-1).code,'deviceBusy');
+assert.equal((await req('/api/calls/transfer',{id:k.id},watch.token)).code,200);
+const newCallee=await join(k.id,watch);assert.equal(newCallee.messages[0].type,'joined');
+assert.equal(s2.messages.at(-1).code,'replaced');
+assert.equal((await req('/api/calls/end',{id:k.id},b.token)).answered,true);
+await media(k.id,newCaller);await say(k.id,newCallee,{type:'leave'});
+assert.equal((await status(k.id,aPhone)).active,false);
+assert.equal((await list(a)).filter(x=>x.id===k.id).length,1);
+await sent();
 // Recents: private, paged, filtered, and deleted for one person only.
 assert.equal((await req('/api/history')).code,401);
 const mine=await list(b),theirs=await list(a);

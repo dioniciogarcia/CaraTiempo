@@ -1,3 +1,12 @@
+# CaraTiempo 0.6.0 / website 0.9.0 / Wear 0.2.3 / TV 0.1.2
+- Native phone group media: shared local capture, up to three WebRTC peers, 720p/30 targets, Opus, camera and audio route controls, and foreground service for background calls. Invite contacts during an existing group call (four seats maximum).
+- Active speaker highlighting based on local RTP stats, on Android and the website.
+- Continue a signed-in account call from a different device. A short-lived reservation keeps the old device connected until the new socket joins; it then replaces that seat and renegotiates media. A brief interruption is possible. Wear and TV support only one-to-one voice continuation, not group/video.
+- The destination uses the same call ID, and stale source-device hangups are ignored. Group membership and call history remain intact.
+- Existing one-to-one calls use their existing engine. Promoting an already connected one-to-one call into a group is not enabled in this release; invite additional contacts from an active group call.
+- Deploy the website before updating clients. Test physical phone, Safari, watch Wi-Fi, TV headset, background microphone/camera and transfer in both directions before relying on these features.
+- No new secrets, database reset, subscription or media server required.
+
 # CaraTiempo 0.5.0 / website 0.8.0
 - New main screen: a large tile for each contact, with their photo and your last call. Whoever you talked to last comes first.
 - Contact photos: add your own in Settings for your contacts to see, or choose one for a contact that only you see.

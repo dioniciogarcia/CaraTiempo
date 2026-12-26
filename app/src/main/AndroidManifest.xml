@@ -21,7 +21,7 @@
         <!-- Only ever shows one call. It may appear over the lock screen; the app itself never does. -->
         <activity android:name=".IncomingCallActivity" android:exported="false" android:launchMode="singleInstance" android:taskAffinity="" android:excludeFromRecents="true"
             android:showWhenLocked="true" android:turnScreenOn="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"/>
-        <activity android:name=".GroupCallActivity" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"/>
+        <activity android:name=".GroupCallActivity" android:exported="false" android:launchMode="singleTop" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"/>
         <receiver android:name=".DeclineReceiver" android:exported="false"/>
         <receiver android:name=".UpdateReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
@@ -29,6 +29,7 @@
         <service android:name=".CaraMessagingService" android:exported="false">
             <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT"/></intent-filter>
         </service>
+        <service android:name=".GroupCallService" android:exported="false" android:foregroundServiceType="microphone|camera"/>
         <service android:name=".CallService" android:exported="false" android:foregroundServiceType="microphone|camera"/>
     </application>
 </manifest>
