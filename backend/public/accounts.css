@@ -120,3 +120,5 @@
 #newCode{overflow-wrap:anywhere;user-select:text} #profileForm,#changeForm,#codeForm{display:grid;gap:8px;padding-block:8px} #settings details>summary{padding:12px 0;cursor:pointer}
 
 #recoverForm[hidden],#newCode[hidden]{display:none!important}
+
+#groupPicker{background:var(--panel,#172334);color:var(--ink,#edf3ff);border:1px solid #52647d;border-radius:24px;width:min(92vw,440px);padding:22px}#groupPicker::backdrop{background:#0009}#groupChoices label{display:flex;align-items:center;gap:12px;padding:10px 0}#groupChoices input{width:22px;height:22px}#newGroup{margin:12px 0}

@@ -1,3 +1,4 @@
+import {GroupSignal} from './group-signal.js';
 export {Accounts} from './accounts.js';
 const STUN = [{urls:['stun:stun.cloudflare.com:3478']}];
 const MODES = new Set(['auto','direct','relay']);
@@ -15,6 +16,8 @@ export default {
       return env.ACCOUNTS.get(env.ACCOUNTS.idFromName('directory')).fetch(req);
     }
     if(url.pathname==='/socket') return env.ROOM.get(env.ROOM.idFromName('private')).fetch(req);
+    const group=url.pathname.match(/^\/group-socket\/([a-f0-9-]{36})$/);
+    if(group&&deviceIdOf(group[1]))return env.ROOM.get(env.ROOM.idFromName('group:'+group[1])).fetch(req);
     const match=url.pathname.match(/^\/socket\/([a-f0-9-]{36})$/);
     if(match&&deviceIdOf(match[1]))return env.ROOM.get(env.ROOM.idFromName('account:'+match[1])).fetch(req);
     return env.ASSETS.fetch(req);
@@ -23,6 +26,8 @@ export default {
 export class Room {
   constructor(ctx,env){this.ctx=ctx;this.env=env;this.failed=new Map()}
   async fetch(req){
+    const group=new URL(req.url).pathname.match(/^\/group-socket\/([a-f0-9-]{36})$/);
+    if(group&&deviceIdOf(group[1]))return new GroupSignal(this.ctx,this.env).fetch(req,group[1]);
     if(new URL(req.url).pathname==='/internal/finish'&&req.method==='POST'){
       // The reason lets a waiting caller see "Declined" or "No answer"; older apps only read the code.
       const reason=(await req.json().catch(()=>({}))).reason;
@@ -89,6 +94,7 @@ export class Room {
     return STUN;
   }
   async webSocketMessage(s,raw){
+    if(s.deserializeAttachment()?.state?.startsWith('group-'))return new GroupSignal(this.ctx,this.env).message(s,raw);
     if(typeof raw!=='string'||raw.length>65536){s.close(1009,'Invalid message');return}
     let m;try{m=JSON.parse(raw)}catch{return}if(!m||typeof m!=='object')return;
     let a=s.deserializeAttachment();if(!a)return;
@@ -202,6 +208,7 @@ export class Room {
     }
   }
   async webSocketClose(s){
+    if(s.deserializeAttachment()?.state?.startsWith('group-'))return new GroupSignal(this.ctx,this.env).gone(s);
     const a=s.deserializeAttachment();
     this.detach(s);try{s.close()}catch{}
     if(a?.roomId&&a.state==='ready'&&!this.accountEnded)await this.account('idle',a.roomId,{empty:!this.occupied(s).length}).catch(()=>{});

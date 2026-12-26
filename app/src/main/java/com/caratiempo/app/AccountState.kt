@@ -44,9 +44,9 @@ internal class AccountState(private val context:Context,private val scope:Corout
     internal suspend fun refresh(credential:String){
         val me=AccountApi.request("me",credential)
         val f=AccountApi.request("friends",credential).optJSONArray("friends").objects().map(::person)
-        val c=AccountApi.request("calls",credential)
+        val c=AccountApi.request("calls?groups=1",credential)
         val now=System.currentTimeMillis()
-        val i=c.optJSONArray("calls").objects().map{Ringing(it.getString("id"),it.getString("username"),it.optInt("video")==1,now+RingRules.LIFE)}
+        val i=c.optJSONArray("calls").objects().map{Ringing(it.getString("id"),it.getString("username"),it.optInt("video")==1,now+RingRules.LIFE,group=it.optBoolean("group"),alias=it.optString("displayName"))}
         if(token==credential){username=me.getString("username");alias=me.optString("displayName");people=f;recents.revision=c.optLong("history",-1);recents.missed=c.optInt("missed");IncomingCalls.sync(context,i)}
     }
     /** Runs until cancelled; call only while the app is visible and not in a call. */
@@ -58,8 +58,8 @@ internal class AccountState(private val context:Context,private val scope:Corout
             delay(12000)
         }
     }
-    fun signIn(name:String,password:String,create:Boolean,onDone:()->Unit)=action{
-        val response=AccountApi.login(context,name,password,create)
+    fun signIn(name:String,password:String,create:Boolean,fullName:String="",onDone:()->Unit)=action{
+        val response=AccountApi.login(context,name,password,create,fullName)
         val credential=response.getString("token")
         SecretStore.save(context,credential,"account_session")
         token=credential;username=response.getJSONObject("user").getString("username");onDone();refresh(credential)
@@ -67,7 +67,7 @@ internal class AccountState(private val context:Context,private val scope:Corout
     fun signOut()=action{AccountApi.request("logout",token,JSONObject());clear()}
     fun search(query:String)=action{
         results=AccountApi.request("search?username="+java.net.URLEncoder.encode(query.trim(),"UTF-8"),token).optJSONArray("users").objects().map(::person)
-        if(results.isEmpty())message="No one has that exact username."
+        if(results.isEmpty())message="No matching people found."
     }
     fun clearSearch(){results=emptyList();message=""}
     fun addFriend(person:Person)=action{
@@ -79,6 +79,10 @@ internal class AccountState(private val context:Context,private val scope:Corout
     fun call(person:Person,video:Boolean,onCall:(CallLaunch)->Unit)=action{
         val call=AccountApi.request("calls/create",token,JSONObject().put("id",person.id).put("video",video))
         onCall(CallLaunch(token,video,call.getString("id"),person.label))
+    }
+    fun groupCall(people:List<Person>,video:Boolean,onCall:(CallLaunch)->Unit)=action{
+        val call=AccountApi.request("groups/create",token,JSONObject().put("ids",org.json.JSONArray(people.map{it.id})).put("video",video))
+        onCall(CallLaunch(token,video,call.getString("id"),"Group call",true))
     }
     private suspend fun fetchDevices(){
         val current=Preferences.device(context)

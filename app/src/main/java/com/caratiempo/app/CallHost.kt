@@ -52,6 +52,15 @@ abstract class CallHost:ComponentActivity(){
         })
     }
     private fun launchCall(call:CallLaunch){
+        if(call.group){
+            val go={startActivity(GroupCallActivity.intent(this,call.room))}
+            val keyguard=getSystemService(KeyguardManager::class.java)
+            if(!keyguard.isKeyguardLocked)go() else keyguard.requestDismissKeyguard(this,object:KeyguardManager.KeyguardDismissCallback(){
+                override fun onDismissSucceeded(){go()}
+                override fun onDismissCancelled(){lifecycleScope.launch{runCatching{AccountApi.request("calls/end",call.credential,org.json.JSONObject().put("id",call.room))}}}
+            })
+            return
+        }
         startForegroundService(Intent(this,CallService::class.java).putExtra("password",call.credential).putExtra("video",call.video).putExtra("room",call.room).putExtra("name",call.name))
     }
     /** Calls this person started. */
@@ -64,7 +73,7 @@ abstract class CallHost:ComponentActivity(){
     }
     /** Accept was pressed. The order matters: stop the ringing, check permissions, ask the server, and only then start. */
     internal fun answer(call:Ringing){
-        if(answering!=null||Calls.state.value.active)return
+        if(answering!=null||Calls.state.value.active||GroupCallActivity.active)return
         if(call.test){IncomingCalls.end(this,call.id);report("The practice call works. Nothing was recorded or sent.");return}
         val credential=SecretStore.read(this,"account_session")
         if(credential.isEmpty()){IncomingCalls.end(this,call.id);report("Sign in to answer calls.");return}
@@ -77,7 +86,7 @@ abstract class CallHost:ComponentActivity(){
                     val problem=IncomingCalls.accept(applicationContext,credential,call)
                     if(problem!=null){answering=null;report(problem);return@launch}
                     // Android only allows the microphone to an app that is on the screen, and a fast answer can beat the screen.
-                    lifecycle.withStarted{launchCall(CallLaunch(credential,call.video,call.id,call.username))}
+                    lifecycle.withStarted{launchCall(CallLaunch(credential,call.video,call.id,call.label,call.group))}
                     // Normally the call screen replaces this within a moment.
                     delay(8_000);if(!Calls.state.value.active)answering=null
                 }

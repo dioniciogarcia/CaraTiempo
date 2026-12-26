@@ -51,7 +51,7 @@ internal object IncomingCalls{
 
     @Synchronized fun ring(c:Context,call:Ringing){
         val now=System.currentTimeMillis()
-        if(ledger(c).closed(call.id)||Calls.state.value.active||call.until<=now)return
+        if(ledger(c).closed(call.id)||Calls.state.value.active||GroupCallActivity.active||call.until<=now)return
         val old=current.value
         if(old?.id==call.id)return
         // A second call waits its turn instead of ringing over the first one.
@@ -69,7 +69,7 @@ internal object IncomingCalls{
     @Synchronized private fun expire(c:Context,id:String){if(current.value?.id==id)end(c,id)}
     /** The call screen was opened from a notification that outlived the app's process. */
     @Synchronized fun restore(c:Context,call:Ringing){
-        if(current.value==null&&!ledger(c).closed(call.id)&&!Calls.state.value.active&&call.until>System.currentTimeMillis()){
+        if(current.value==null&&!ledger(c).closed(call.id)&&!Calls.state.value.active&&!GroupCallActivity.active&&call.until>System.currentTimeMillis()){
             current.value=call;since=System.currentTimeMillis();quiet=false
             main.postDelayed({expire(c.applicationContext,call.id)},(call.until-since).coerceAtMost(RingRules.LIFE)+500)
         }

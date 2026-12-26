@@ -116,7 +116,7 @@ import java.util.Date
         }
         days.forEach{day->
             item(key="d"+day.title){Label(day.title,15.sp,FontWeight.Bold,p.muted,Modifier.padding(top=24.dp,bottom=4.dp).semantics{heading()})}
-            items(day.groups,key={it.key}){group->RecentRow(group,group!=day.groups.last(),group.person.id in contacts,enabled,{onOpen(group)}){onCall(group,group.first.video)}}
+            items(day.groups,key={it.key}){group->RecentRow(group,group!=day.groups.last(),!group.first.group&&group.person.id in contacts,enabled,{onOpen(group)}){onCall(group,group.first.video)}}
         }
         if(more)item(key="more"){Box(Modifier.fillMaxWidth().padding(20.dp),contentAlignment=Alignment.Center){CircularProgressIndicator(Modifier.size(26.dp),color=p.accent,strokeWidth=3.dp)}}
     }
@@ -126,7 +126,7 @@ import java.util.Date
 
 @Composable private fun RecentRow(group:CallGroup,divider:Boolean,contact:Boolean,enabled:Boolean,onOpen:()->Unit,onCall:()->Unit){
     val p=LocalPalette.current
-    val c=group.first;val name=c.person.label
+    val c=group.first;val name=if(c.group)"Group call" else c.person.label
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClickLabel="Call details",onClick=onOpen),verticalAlignment=Alignment.CenterVertically){
         InitialAvatar(name,46.dp);Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)){
@@ -150,19 +150,19 @@ import java.util.Date
 
 @Composable internal fun RecentSheet(group:CallGroup,contact:Boolean,onClose:()->Unit,onCall:(Boolean)->Unit,onDelete:(List<RecentCall>)->Unit){
     val p=LocalPalette.current
-    val name=group.person.label
+    val name=if(group.first.group)"Group call" else group.person.label
     val context=LocalContext.current
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start=22.dp,end=22.dp,top=22.dp,bottom=16.dp)){
         Row(verticalAlignment=Alignment.CenterVertically){
             InitialAvatar(name,64.dp);Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)){Label(name,24.sp,FontWeight.ExtraBold,lines=1,modifier=Modifier.semantics{heading()});Label("@"+group.person.username,15.sp,color=p.muted,lines=1)}
+            Column(Modifier.weight(1f)){Label(name,24.sp,FontWeight.ExtraBold,lines=1,modifier=Modifier.semantics{heading()});Label(if(group.first.group)group.first.participants.joinToString(", ") else "@"+group.person.username,15.sp,color=p.muted,lines=1)}
             RoundButton(Icons.Rounded.Close,"Close",tint=p.muted,onClick=onClose)
         }
         Spacer(Modifier.height(20.dp))
-        if(contact)Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+        if(contact&&!group.first.group)Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
             PillButton("Voice",Modifier.weight(1f),Icons.Rounded.Call,p.button,p.ink){onCall(false)}
             PillButton("Video",Modifier.weight(1f),Icons.Rounded.Videocam){onCall(true)}
-        }else Label("$name is not in your contacts, so you can't call back.",15.sp,FontWeight.Normal,p.muted)
+        }else Label(if(group.first.group)"Start another group call from Contacts." else "$name is not in your contacts, so you can't call back.",15.sp,FontWeight.Normal,p.muted)
         Spacer(Modifier.height(16.dp))
         group.calls.forEachIndexed{i,c->
             Row(Modifier.heightIn(min=66.dp),verticalAlignment=Alignment.CenterVertically){

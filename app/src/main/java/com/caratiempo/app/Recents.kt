@@ -17,7 +17,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-internal data class RecentCall(val id:String,val person:Person,val video:Boolean,val outgoing:Boolean,val status:String,val created:Long,val duration:Long){
+internal data class RecentCall(val id:String,val person:Person,val video:Boolean,val outgoing:Boolean,val status:String,val created:Long,val duration:Long,val group:Boolean=false,val participants:List<String> = emptyList()){
     val missed get()=!outgoing&&status=="missed"
 }
 /** Calls in a row with the same person and the same result that read as one line. Every record stays separate underneath. */
@@ -42,7 +42,7 @@ internal object RecentsText{
             val groups=mutableListOf<MutableList<RecentCall>>()
             for(c in list){
                 val last=groups.lastOrNull()?.first()
-                if(last!=null&&last.person.id==c.person.id&&last.outgoing==c.outgoing&&last.status==c.status&&last.video==c.video)groups.last().add(c) else groups.add(mutableListOf(c))
+                if(last!=null&&!last.group&&!c.group&&last.person.id==c.person.id&&last.outgoing==c.outgoing&&last.status==c.status&&last.video==c.video)groups.last().add(c) else groups.add(mutableListOf(c))
             }
             CallDay(title(date,today),groups.map{CallGroup(it)})
         }
@@ -113,7 +113,7 @@ internal class RecentsState(private val scope:CoroutineScope,private val token:(
             finally{if(job===coroutineContext[Job])loading=false}
         }
     }
-    private fun read(o:JSONObject)=RecentCall(o.getString("id"),Person(o.getString("userId"),o.getString("username"),"accepted",alias=o.optString("displayName")),o.optBoolean("video"),o.optBoolean("outgoing"),o.optString("status"),o.optLong("created"),o.optLong("duration"))
+    private fun read(o:JSONObject)=RecentCall(o.getString("id"),Person(o.getString("userId"),o.getString("username"),"accepted",alias=o.optString("displayName")),o.optBoolean("video"),o.optBoolean("outgoing"),o.optString("status"),o.optLong("created"),o.optLong("duration"),o.optBoolean("group"),o.optJSONArray("participants").objects().map{it.optString("displayName").ifBlank{it.optString("username")}})
     private fun change(path:String,body:JSONObject){
         val credential=token()
         scope.launch{try{AccountApi.request(path,credential,body)}catch(e:CancellationException){throw e}catch(e:Exception){onError(e);load()}}

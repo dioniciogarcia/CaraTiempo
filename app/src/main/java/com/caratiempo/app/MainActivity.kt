@@ -143,6 +143,7 @@ class MainActivity:CallHost(){
                         runCatching{account.refresh(account.token)}
                 }
                 var security by remember{mutableStateOf("")}
+                var groupPicker by remember{mutableStateOf(false)}
                 var settings by rememberSaveable{mutableStateOf(false)}
                 var microphoneTest by remember{mutableStateOf(false)}
                 var updating by rememberSaveable{mutableStateOf(false)}
@@ -191,7 +192,7 @@ class MainActivity:CallHost(){
                 }
                 LaunchedEffect(question){question?.let{Updates.question.value=null;runCatching{startActivity(it)}}}
                 LaunchedEffect(Unit){if(Updates.justUpdated(this@MainActivity))account.message="CaraTiempo is updated to ${BuildConfig.VERSION_NAME}."}
-                LaunchedEffect(ringing){if(ringing!=null){security="";sheet=Sheet.NONE;removing=null;entry=null;clearing=false;microphoneTest=false}}
+                LaunchedEffect(ringing){if(ringing!=null){groupPicker=false;security="";sheet=Sheet.NONE;removing=null;entry=null;clearing=false;microphoneTest=false}}
                 LaunchedEffect(settings,account.token){
                     if(settings&&account.token.isNotEmpty()){while(account.busy)delay(100);account.loadDevices()}
                 }
@@ -268,15 +269,20 @@ class MainActivity:CallHost(){
                                 }
                                 }}){UpdateRow(update,BuildConfig.VERSION_NAME,openUpdate)}
                         }
-                        signedOut->SignInScreen(account.busy,notice,onSubmit={name,password,create->account.signIn(name,password,create){}},onModeChange=dismiss,onLink={sheet=Sheet.LINK},onSettings={settings=true},onRecover={security="reset"})
+                        signedOut->SignInScreen(account.busy,notice,onSubmit={name,password,create,fullName->account.signIn(name,password,create,fullName){}},onModeChange=dismiss,onLink={sheet=Sheet.LINK},onSettings={settings=true},onRecover={security="reset"})
                         else->HomeTabs(recentsOpen,recents.missed,{recentsOpen=it}){if(recentsOpen){
                             BackHandler{recentsOpen=false}
                             RecentsScreen(recents,account.username,if(entry==null)notice else "",dismiss,account.people.filter{it.status=="accepted"}.map{it.id}.toSet(),!account.busy,
                                 onSettings={settings=true},onOpen={entry=it},onClear={clearing=true},onCall={group,video->account.call(group.person,video){start(it)}})
                         }else HomeScreen(account.username,account.people,if(sheet==Sheet.ADD)"" else notice,account.busy,dismiss,onSettings={settings=true},onLink={sheet=Sheet.LINK},
-                            onAdd={account.clearSearch();sheet=Sheet.ADD},onCall={person,video->account.call(person,video){start(it)}},update={UpdateBanner(update,openUpdate)},
+                            onAdd={account.clearSearch();sheet=Sheet.ADD},onCall={person,video->account.call(person,video){start(it)}},update={UpdateBanner(update,openUpdate)
+                                TextButton(enabled=!account.busy&&account.people.count{it.status=="accepted"}>=2,onClick={groupPicker=true}){Text("Group call")}
+                            },
                             onRespond={person,accept->account.respond(person,accept)},onOpen={selected=it;sheet=Sheet.CONTACT})}
                     }
+                }
+                if(groupPicker&&!state.active&&ringing==null)GroupPicker(account.people,account.busy,{groupPicker=false}){people,video->
+                    account.groupCall(people,video){groupPicker=false;start(it)}
                 }
                 if(security.isNotEmpty()&&!state.active&&ringing==null)SecurityDialog(account.token,account.alias,security=="reset",onClose={security=""},onSaved={
                     if(account.token.isNotEmpty())scope.launch{runCatching{account.refresh(account.token)}}

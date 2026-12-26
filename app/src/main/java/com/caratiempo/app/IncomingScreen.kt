@@ -35,8 +35,8 @@ internal val AnswerGreen=Color(0xFF1E9E54)
 private val Soft=Color(0xFFD3DFF1)
 
 @Composable internal fun IncomingScreen(call:Ringing,connecting:Boolean,onAccept:()->Unit,onDecline:()->Unit){
-    val name=if(call.test)"Practice call" else displayName(call.username)
-    val kind=if(call.video)"Incoming video call" else "Incoming voice call"
+    val name=if(call.test)"Practice call" else call.label
+    val kind=if(call.group){if(call.video)"Incoming group video call" else "Incoming group voice call"}else if(call.video)"Incoming video call" else "Incoming voice call"
     BoxWithConstraints(Modifier.fillMaxSize()){
         val compact=maxHeight<520.dp
         val face=if(compact)96.dp else (maxHeight*.21f).coerceIn(128.dp,184.dp)

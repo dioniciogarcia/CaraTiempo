@@ -11,6 +11,7 @@
 <section id="login" hidden><div class="login-inner">
 <h1 id="loginTitle">CaraTiempo</h1><p class="login-sub" id="loginSub" data-t="signInSub">Sign in to call your contacts</p>
 <form id="credentials"><div class="field"><label for="username" data-t="username">Username</label><input id="username" required minlength="3" maxlength="24" autocapitalize="none" autocorrect="off" autocomplete="username" spellcheck="false" enterkeyhint="next"></div>
+<div class="field" id="signupNameField" hidden><label for="signupName" data-t="fullName">Full name</label><input id="signupName" maxlength="48" autocomplete="name"></div>
 <div class="field"><label for="password" data-t="password">Password</label><input id="password" type="password" required minlength="8" maxlength="128" autocomplete="current-password" enterkeyhint="go"><button type="button" class="round i-eye" id="showPassword" aria-label="Show password" data-l="showPassword"></button></div>
 <p class="hint" id="passwordHint" data-t="passwordHint">Save a recovery code in Settings after signing in.</p>
 <p class="message" data-message role="status" hidden></p>
@@ -29,6 +30,8 @@
 <div class="big-actions phone"><a class="big i-link" href="/?room=1"><span data-t="room">Private room</span></a><button type="button" class="big i-add" data-open="add"><span data-t="add">Add contact</span></button></div>
 <p id="message" role="status" class="message" hidden></p>
 <div id="addSlot" class="desk"></div>
+<button type="button" class="pill wide" id="newGroup" data-t="newGroup">Group call</button>
+<dialog id="groupPicker"><h2 data-t="newGroup">Group call</h2><p data-t="groupHint">Select two or three contacts.</p><div id="groupChoices"></div><p id="groupError" role="status"></p><div class="pair"><button type="button" class="pill quiet" id="groupCancel" data-t="cancel">Cancel</button><button type="button" class="pill" id="groupVoice" data-t="voice">Voice</button><button type="button" class="pill" id="groupVideo" data-t="video">Video</button></div></dialog>
 <nav class="tabs" id="tabs"><button type="button" class="tab i-people" id="tabContacts" aria-current="page"><span data-t="contacts">Contacts</span></button><button type="button" class="tab i-recents" id="tabRecents"><span data-t="recents">Recents</span><b class="badge" id="recentsBadge" aria-hidden="true" hidden></b></button></nav>
 <div class="side-list">
 <div id="notifyCard" class="notify" hidden><span class="icon i-bell" aria-hidden="true"></span><h2 data-t="notifyTitle">Get calls when CaraTiempo is closed</h2><p id="notifyText"></p><div class="pair"><button type="button" class="pill quiet" id="notifyLater" data-t="notNow">Not now</button><button type="button" class="pill" id="notifyYes"></button></div></div>
@@ -48,7 +51,7 @@
 
 <dialog id="add" class="sheet" aria-labelledby="addTitle"><div class="sheet-head"><h2 id="addTitle" tabindex="-1" autofocus data-t="add">Add contact</h2><button type="button" class="round quiet i-close" data-close aria-label="Close" data-l="close"></button></div>
 <p class="sheet-intro" data-t="addIntro">Type their exact CaraTiempo username.</p>
-<form id="search"><div class="field"><label for="query" class="sr" data-t="username">Username</label><input id="query" minlength="3" maxlength="24" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="search" required><button class="round i-search" aria-label="Search" data-l="search"></button></div></form>
+<form id="search"><div class="field"><label for="query" class="sr" data-t="username">Username</label><input id="query" minlength="3" maxlength="48" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="search" required><button class="round i-search" aria-label="Search" data-l="search"></button></div></form>
 <p class="message" data-message role="status" hidden></p><div id="results"></div></dialog>
 
 <dialog id="contactSheet" class="sheet" aria-labelledby="contactName"><div class="person"><span class="avatar" id="contactAvatar" aria-hidden="true"></span><div><h2 id="contactName" tabindex="-1" autofocus></h2><p id="contactUser"></p></div><button type="button" class="round quiet i-close" data-close aria-label="Close" data-l="close"></button></div>

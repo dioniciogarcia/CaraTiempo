@@ -12,7 +12,7 @@ import org.json.JSONObject
 import org.json.JSONArray
 import java.util.concurrent.TimeUnit
 
-internal data class CallLaunch(val credential:String,val video:Boolean,val room:String="",val name:String="Private Room")
+internal data class CallLaunch(val credential:String,val video:Boolean,val room:String="",val name:String="Private Room",val group:Boolean=false)
 internal class AccountError(message:String,val status:Int):Exception(message)
 internal object AccountApi {
     private val client=OkHttpClient.Builder().callTimeout(20,TimeUnit.SECONDS).followRedirects(false).build()
@@ -29,8 +29,8 @@ internal object AccountApi {
             data?:throw AccountError("Invalid account server response",502)
         }
     }
-    suspend fun login(c:Context,name:String,password:String,create:Boolean)=request(if(create)"register" else "login",body=JSONObject()
-        .put("username",name).put("password",password).put("deviceId",Preferences.device(c))
+    suspend fun login(c:Context,name:String,password:String,create:Boolean,fullName:String="")=request(if(create)"register" else "login",body=JSONObject()
+        .put("username",name).put("password",password).put("displayName",fullName).put("deviceId",Preferences.device(c))
         .put("deviceName",Build.MANUFACTURER+" "+Build.MODEL).put("platform","android"))
 }
 internal fun JSONArray?.objects():List<JSONObject> = if(this==null)emptyList() else (0 until length()).mapNotNull{optJSONObject(it)}

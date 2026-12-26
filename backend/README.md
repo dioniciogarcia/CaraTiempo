@@ -1,4 +1,6 @@
-# CaraTiempo backend + browser v0.6.1
+# CaraTiempo backend + browser v0.7.0
+
+0.7.0: Four-person authenticated group voice/video calls on Android and browser. Media stays on direct WebRTC mesh connections; group video uses a 720p30 ceiling and Opus. A group can invite more contacts up to four total; individual leaving does not end everyone else. Group recents use the same history database. Full names appear on calls and are searchable. Older Wear/TV clients are not enrolled in group calls.
 
 0.6.1: Account display names and password changes, plus one-time recovery codes. Sign in before creating a code; save it privately. Password changes revoke other device sessions and invalidate the previous code. Password resets require the saved code and revoke all sessions. Existing accounts without a recovery code cannot be recovered this way. No email service is required.
 
