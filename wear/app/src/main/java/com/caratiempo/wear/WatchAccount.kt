@@ -21,6 +21,7 @@ internal class WatchAccount(private val context:Context,private val scope:Corout
     var username by mutableStateOf("");private set
     var contacts by mutableStateOf(QuickContacts.read(context));private set
     var incoming by mutableStateOf(emptyList<Ringing>());private set
+    var continuation by mutableStateOf<Ringing?>(null);private set
     var loaded by mutableStateOf(false);private set
     var busy by mutableStateOf(false);private set
     var message by mutableStateOf("")
@@ -28,7 +29,7 @@ internal class WatchAccount(private val context:Context,private val scope:Corout
 
     private fun clear(){
         SecretStore.clear(context,"account_session");QuickContacts.save(context,emptyList())
-        token="";photos.clear();username="";contacts=emptyList();incoming=emptyList();loaded=false
+        token="";photos.clear();username="";contacts=emptyList();incoming=emptyList();continuation=null;loaded=false
     }
     private fun handle(e:Exception){
         if(e is AccountError&&e.status==401&&token.isNotEmpty())clear()
@@ -44,7 +45,9 @@ internal class WatchAccount(private val context:Context,private val scope:Corout
         val people=AccountApi.request("friends",credential).optJSONArray("friends").objects().filter{it.optString("status")=="accepted"}.map{val user=it.getString("username");Contact(it.getString("id"),it.optString("displayName").ifBlank{user},user,it.optString("photo"))}
         // The watch has no camera, so it only answers voice calls.
         val calls=AccountApi.request("calls",credential).optJSONArray("calls").objects().filter{it.optInt("video")==0}.map{val user=it.getString("username");Ringing(it.getString("id"),it.optString("displayName").ifBlank{user},user)}
+        val active=runCatching{AccountApi.request("calls/continuation",credential).optJSONObject("call")}.getOrNull()
         if(token==credential){
+            continuation=active?.takeIf{!it.optBoolean("video")}?.let{Ringing(it.getString("id"),it.optString("displayName").ifBlank{it.optString("username")},it.optString("username"))}
             username=me;incoming=calls.filter{it.id !in handled};loaded=true
             if(people!=contacts){contacts=people;QuickContacts.save(context,people)}
             photos.keep(people.map{it.photo}.toSet())

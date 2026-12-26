@@ -2,6 +2,10 @@
 
 0.3.0: tapping a contact, on the list or the tile, opens a full-screen profile with their photo (or initial) instead of calling. The profile requests watch Wi-Fi right away; Call uses it, or waits for it and then starts by itself. This replaces the separate Watch Wi-Fi page and its Continue tap. The microphone service is still never started inside a network callback: the network only changes the state, and the resumed, awake screen starts the service 300 ms later, only after Call was tapped. Unused Wi-Fi is released after 20 seconds or on leaving, and leaving cancels a waiting call. Contact photos and full names need website 0.8.0; photos are kept on the watch until signing out. **Not yet tried on a physical Watch7**, including the crash that led to the Continue tap in 0.2.2.
 
+## 0.2.3
+
+Continue call moves an active voice call from another device to the watch. Since 0.3.0 it also waits for watch Wi-Fi on the profile; the other device keeps the call until the watch joins.
+
 ## 0.2.2
 
 0.2.2: Wi-Fi preparation and microphone service startup are separate. After validated Wi-Fi becomes ready, tap Continue. Returning from watch settings offers Retry Wi-Fi. Network preparation now records a local diagnostic stage before the microphone service starts. Physical Watch7 crash verification is still needed.

@@ -9,7 +9,8 @@ export class Groups{
   'CREATE TABLE IF NOT EXISTS group_members (room TEXT NOT NULL, user_id TEXT NOT NULL, inviter TEXT NOT NULL, status TEXT NOT NULL, device TEXT NOT NULL DEFAULT \'\', invited INTEGER NOT NULL, joined INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(room,user_id))',
   'CREATE INDEX IF NOT EXISTS group_member_user ON group_members(user_id,status)',
   'CREATE TABLE IF NOT EXISTS group_missed (room TEXT NOT NULL,user_id TEXT NOT NULL,PRIMARY KEY(room,user_id))',
-  'CREATE TABLE IF NOT EXISTS group_devices (user_id TEXT NOT NULL, device TEXT NOT NULL, PRIMARY KEY(user_id,device))'
+  'CREATE TABLE IF NOT EXISTS group_devices (user_id TEXT NOT NULL, device TEXT NOT NULL, PRIMARY KEY(user_id,device))',
+  'CREATE TABLE IF NOT EXISTS group_handoffs (room TEXT NOT NULL,user_id TEXT NOT NULL,device TEXT NOT NULL,expires INTEGER NOT NULL,PRIMARY KEY(room,user_id))'
  ])a.run(q)}
  room(id){return this.a.row('SELECT * FROM group_calls WHERE id=?',id)}
  member(room,user){return this.a.row('SELECT * FROM group_members WHERE room=? AND user_id=?',room,user)}
@@ -27,6 +28,7 @@ export class Groups{
  leave(r,m,status,now=Date.now()){
   if(!m||!['invited','accepted','joined'].includes(m.status))return;
   this.a.run('UPDATE group_members SET status=? WHERE room=? AND user_id=?',status,r.id,m.user_id);
+  this.a.run('DELETE FROM group_handoffs WHERE room=? AND user_id=?',r.id,m.user_id);
   this.record(r,m,m.joined?'completed':status==='left'?'cancelled':status,now);
   if(status==='missed'){
    this.a.run('INSERT OR IGNORE INTO group_missed VALUES(?,?)',r.id,m.user_id);
@@ -79,6 +81,18 @@ export class Groups{
  async route(path,method,body,s,req){
   if(!this.supported(s))return bad('Group calls are only available on phones and the website',403);
   const user=s.user_id,now=Date.now();this.sweep();this.enable(s);
+  if(path==='/api/groups/continuation'&&method==='GET'){
+   const m=this.a.row("SELECT m.room,g.video FROM group_members m JOIN group_calls g ON g.id=m.room WHERE m.user_id=? AND m.status='joined' AND m.device<>? AND g.expires>? LIMIT 1",user,s.device_id,now);
+   return ok({call:m?{id:m.room,video:!!m.video,group:true}:null});
+  }
+  if(path==='/api/groups/transfer'&&method==='POST'){
+   const r=uuid(body.id)&&this.room(body.id),m=r&&this.member(r.id,user);
+   if(!m||m.status!=='joined'||r.expires<=now||m.device===s.device_id)return bad('No active group call on another device',409);
+   // Reserve the destination, without taking the source off the call. Only the authenticated
+   // destination's next join can consume this reservation; it expires if media permission fails.
+   this.a.run('INSERT OR REPLACE INTO group_handoffs VALUES(?,?,?,?)',r.id,user,s.device_id,now+60_000);
+   return ok({id:r.id,video:!!r.video,group:true});
+  }
   if(path==='/api/groups/create'&&method==='POST'){
    const ids=body.ids;if(!Array.isArray(ids)||ids.length<2||ids.length>3||new Set(ids).size!==ids.length||ids.some(id=>!uuid(id)||id===user||this.a.relationship(user,id)?.status!=='accepted'))return bad('Choose two or three accepted contacts',403);
    if(!this.a.rate('calls:'+user,30,3600000))return bad('Call limit reached',429);
@@ -112,7 +126,8 @@ export class Groups{
    if(m.device&&m.device!==s.device_id)return ok({ok:true,answered:true});
    this.leave(r,m,m.status==='invited'?'declined':'left');this.sweep();await this.a.schedule();return ok({ok:true});
   }
-  if(!['accepted','joined'].includes(m.status)||m.device!==s.device_id||r.expires<=now)return bad('Call unavailable',403);
+  const reserved=this.a.row('SELECT 1 FROM group_handoffs WHERE room=? AND user_id=? AND device=? AND expires>?',id,user,s.device_id,now);
+  if(!['accepted','joined'].includes(m.status)||r.expires<=now||m.device!==s.device_id&&!(reserved&&path==='/api/groups/info'))return bad('Call unavailable',403);
   if(path==='/api/groups/info'&&method==='GET')return ok({id,video:!!r.video,mine:user,members:this.members(id).map(x=>({...this.person(x.user_id),status:x.status}))});
   if(path==='/api/groups/invite'&&method==='POST'){if(m.status!=='joined')return bad('Join the call first',409);return this.add(r,user,body.ids)}
   return bad('Not found',404);
@@ -120,12 +135,19 @@ export class Groups{
  async internal(path,body){
   this.sweep();const s=await this.a.auth(body.token),r=this.room(body.room);
   if(!s||!r||!this.supported(s)||s.device_id!==body.deviceId||r.expires<=Date.now())return bad('Unauthorized',403);
-  const m=this.member(r.id,s.user_id);if(!m||m.device!==s.device_id||!['accepted','joined'].includes(m.status))return bad('Call unavailable',403);
+  let m=this.member(r.id,s.user_id);if(!m||!['accepted','joined'].includes(m.status))return bad('Call unavailable',403);
+  let transferred=false;
+  if(m.device!==s.device_id){
+   const handoff=path==='join'&&this.a.row('SELECT 1 FROM group_handoffs WHERE room=? AND user_id=? AND device=? AND expires>?',r.id,s.user_id,s.device_id,Date.now());
+   if(!handoff)return bad('Call unavailable',403);
+   this.a.run('UPDATE group_members SET device=? WHERE room=? AND user_id=?',s.device_id,r.id,s.user_id);
+   this.a.run('DELETE FROM group_handoffs WHERE room=? AND user_id=?',r.id,s.user_id);transferred=true;
+  }
   const now=Date.now();
   if(path==='leave'){this.leave(r,m,'left',now);this.sweep();await this.a.schedule();return ok({ok:true})}
   if(path==='connected'&&!m.joined)this.a.run('UPDATE group_members SET joined=? WHERE room=? AND user_id=?',now,r.id,s.user_id);
   this.a.run("UPDATE group_members SET status='joined',seen=? WHERE room=? AND user_id=?",now,r.id,s.user_id);
-  await this.a.schedule();return ok({userId:s.user_id,deviceId:s.device_id,...this.person(s.user_id),video:!!r.video});
+  await this.a.schedule();return ok({userId:s.user_id,deviceId:s.device_id,...this.person(s.user_id),video:!!r.video,transferred});
  }
  missed(user){return this.a.row('SELECT COUNT(*) AS n FROM group_missed WHERE user_id=?',user).n}
  clearMissed(user,id){if(id)this.a.run('DELETE FROM group_missed WHERE user_id=? AND room=?',user,id);else this.a.run('DELETE FROM group_missed WHERE user_id=?',user)}

@@ -1,7 +1,8 @@
 // Shared browser group engine (Safari, Chrome and the Android group-call surface).
 const $=id=>document.getElementById(id),params=new URLSearchParams(location.search),id=params.get('id');
-let token='',device='',native=false,info,local,ws,self,stopped=false,joining=false,muted=false,camera=false,timer,retry,rosterTimer,attempt=0,connected=false,serial=Promise.resolve();
+let token='',device='',native=false,info,local,ws,self,stopped=false,joining=false,muted=false,camera=false,timer,retry,rosterTimer,speakerTimer,attempt=0,connected=false,serial=Promise.resolve();
 const peers=new Map(),names=new Map();
+const speaking=new Map();
 const status=x=>$('status').textContent=x;
 const valid=x=>typeof x==='string'&&/^[0-9a-f-]{36}$/i.test(x);
 const label=p=>p.displayName||p.username||'Participant';
@@ -30,7 +31,31 @@ function tile(p,stream,isLocal=false){
  const n=document.createElement('span');n.textContent=label(p)+(isLocal?' (you)':'');e.append(initials,v,n);$('tiles').append(e);return {e,v,n};
 }
 function play(v){v.play().catch(()=>{$('sound').hidden=false})}
-function closePeer(id){const p=peers.get(id);if(!p)return;peers.delete(id);p.pc.onconnectionstatechange=null;p.pc.close();p.view.v.srcObject=null;p.view.e.remove()}
+function closePeer(id){const p=peers.get(id);if(!p)return;peers.delete(id);speaking.delete(id);p.pc.onconnectionstatechange=null;p.pc.close();p.view.v.srcObject=null;p.view.e.remove()}
+// RTP audioLevel is measured locally from decoded media, never sent to the server.
+async function updateSpeaker(){
+ const snapshot=[...peers.entries()];
+ await Promise.all(snapshot.map(async ([key,p])=>{
+  try{
+   const stats=await p.pc.getStats();if(peers.get(key)!==p)return;
+   for(const r of stats.values()){
+    if(r.type==='inbound-rtp'&&(r.kind==='audio'||r.mediaType==='audio')){
+     let level=r.audioLevel;
+     if(typeof level!=='number'&&typeof r.totalAudioEnergy==='number'&&typeof r.totalSamplesDuration==='number'){
+      const prev=p.energy;p.energy=[r.totalAudioEnergy,r.totalSamplesDuration];
+      if(prev&&r.totalSamplesDuration>prev[1])level=Math.sqrt(Math.max(0,(r.totalAudioEnergy-prev[0])/(r.totalSamplesDuration-prev[1])));
+     }
+     speaking.set(key,Number.isFinite(level)?level:0);
+    }
+    if(r.type==='media-source'&&r.kind==='audio'&&self&&typeof r.audioLevel==='number')speaking.set(self.id,muted?0:r.audioLevel);
+   }
+  }catch{}
+ }));
+ if(stopped)return;
+ let loudest='',level=.015;
+ for(const [key,value] of speaking)if(value>level){level=value;loudest=key}
+ for(const e of $('tiles').children)e.classList.toggle('speaking',e.dataset.id===loudest);
+}
 function resetPeers(){for(const key of peers.keys())closePeer(key);names.clear()}
 async function newPeer(profile,offer){
  if(stopped||profile.id===self?.id||peers.has(profile.id))return;
@@ -92,6 +117,7 @@ $('join').onclick=async()=>{
   local=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:info.video?{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30},facingMode:'user'}:false}).catch(async e=>{if(!info.video)throw e;return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false})});
   if(stopped){local.getTracks().forEach(t=>t.stop());return}
   camera=!!local.getVideoTracks().length;$('camera').disabled=!camera;$('camera').textContent=camera?'Camera off':'Camera unavailable';$('lobby').hidden=true;$('controls').hidden=false;status('Connecting…');connect();
+  speakerTimer=setInterval(()=>void updateSpeaker(),700);
   rosterTimer=setInterval(async()=>{try{roster(await api('groups/info?id='+id))}catch{}},12000);
  }catch(e){status('Microphone unavailable. Check permissions and try again.');$('join').disabled=false;joining=false}
 };
@@ -110,7 +136,7 @@ $('invite').onclick=async()=>{try{
 $('cancelInvite').onclick=()=>$('inviteDialog').close();
 $('sendInvite').onclick=async()=>{const ids=[...$('choices').querySelectorAll(':checked')].map(c=>c.value);if(!ids.length)return;$('sendInvite').disabled=true;try{await api('groups/invite',{id,ids});$('inviteDialog').close();roster(await api('groups/info?id='+id))}catch(e){$('inviteStatus').textContent=e.message}finally{$('sendInvite').disabled=false}};
 async function finish(notify=true){
- if(stopped)return;stopped=true;clearTimeout(retry);clearInterval(timer);clearInterval(rosterTimer);
+ if(stopped)return;stopped=true;clearTimeout(retry);clearInterval(timer);clearInterval(rosterTimer);clearInterval(speakerTimer);speaking.clear();
  if(notify){send({type:'leave',...auth()});void api('calls/end',{id},true).catch(()=>{})}
  if(ws){ws.onclose=null;ws.close()}resetPeers();local?.getTracks().forEach(t=>t.stop());$('tiles').replaceChildren();$('controls').hidden=true;$('lobby').hidden=true;$('exit').textContent='Close';
 }

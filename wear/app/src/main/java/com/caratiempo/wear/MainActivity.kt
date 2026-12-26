@@ -28,6 +28,7 @@ import androidx.wear.ambient.AmbientLifecycleObserver
 import androidx.wear.compose.foundation.BasicSwipeToDismissBox
 import androidx.wear.compose.foundation.rememberSwipeToDismissBoxState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Who is on screen; [room] is set when answering a call instead of placing one. */
 private data class Dial(val token:String,val contact:Contact,val room:String="")
@@ -205,6 +206,7 @@ class MainActivity:ComponentActivity(){
                     shortcut=null
                     account.contacts.firstOrNull{it.id==id}?.takeIf{account.token.isNotEmpty()}?.let{show(Dial(account.token,it))}
                 }
+                fun caller(call:Ringing)=account.contacts.firstOrNull{it.username.isNotEmpty()&&it.username==call.username}?:Contact("",call.name,call.username)
                 val ringing=account.incoming.firstOrNull()
                 val shown=profile
                 val profileView:@Composable ()->Unit={
@@ -232,7 +234,7 @@ class MainActivity:ComponentActivity(){
                         state.active->CallScreen(state,now,Calls.engine!=null,{Calls.engine?.mute()},{sound=true}){startService(Intent(this@MainActivity,CallService::class.java).setAction("end"))}
                         shown!=null&&placing->profileView()
                         account.token.isEmpty()->SignInScreen(account.busy,error.ifEmpty{account.message}){name,password->account.signIn(name,password)}
-                        ringing!=null&&shown?.room.isNullOrEmpty()->IncomingScreen(ringing.name,{show(Dial(account.token,account.contacts.firstOrNull{it.username.isNotEmpty()&&it.username==ringing.username}?:Contact("",ringing.name,ringing.username),ringing.id),call=true)}){account.decline(ringing)}
+                        ringing!=null&&shown?.room.isNullOrEmpty()->IncomingScreen(ringing.name,{show(Dial(account.token,caller(ringing),ringing.id),call=true)}){account.decline(ringing)}
                         shown!=null->profileView()
                         // An incoming call takes over from the test, which stops by itself.
                         micTest->BasicSwipeToDismissBox(onDismissed={micTest=false},state=rememberSwipeToDismissBoxState()){background->
@@ -243,7 +245,13 @@ class MainActivity:ComponentActivity(){
                             val last=CallDiagnostics.report(this@MainActivity)
                             home.SaveableStateProvider("home"){HomeScreen(account.contacts,account.loaded,account.busy,error.ifEmpty{account.message.ifEmpty{ended}},account.username,
                                 "Open the app to see incoming calls.\nVersion ${BuildConfig.VERSION_NAME}"+if(last.isEmpty())"" else "\nLast call: $last",
-                                {error="";show(Dial(account.token,it))},{micTest=true},{account.signOut()})}
+                                {error="";show(Dial(account.token,it))},{micTest=true},{account.signOut()},account.continuation?.name.orEmpty()){
+                                    val taking=account.continuation
+                                    if(taking!=null)scope.launch{try{
+                                        AccountApi.request("calls/transfer",account.token,org.json.JSONObject().put("id",taking.id))
+                                        show(Dial(account.token,caller(taking),taking.id),call=true)
+                                    }catch(e:Exception){error=e.message?:"Transfer unavailable"}}
+                                }}
                         }
                     }
                 }}

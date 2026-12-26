@@ -116,7 +116,7 @@ export class Room {
         principal=account.userId;deviceId=account.deviceId;
         for(const p of this.occupied(s)){
           const old=p.deserializeAttachment();
-          if(old.principal===principal&&old.deviceId!==deviceId)return this.reject(s,'deviceBusy');
+          if(old.principal===principal&&old.deviceId!==deviceId){if(!account.transferred)return this.reject(s,'deviceBusy');this.evict(p,'replaced');}
         }
       }
       const passwordOK=!!principal||(!a.roomId&&m.type==='join'&&typeof m.password==='string'&&m.password===this.env.ROOM_PASSWORD);

@@ -124,9 +124,10 @@ internal fun shortTime(context:android.content.Context)=android.text.format.Date
     }
 }
 
-@Composable internal fun HomeScreen(contacts:List<Contact>,loaded:Boolean,busy:Boolean,notice:String,username:String,footer:String,onOpen:(Contact)->Unit,onMicTest:()->Unit,onSignOut:()->Unit){
+@Composable internal fun HomeScreen(contacts:List<Contact>,loaded:Boolean,busy:Boolean,notice:String,username:String,footer:String,onOpen:(Contact)->Unit,onMicTest:()->Unit,onSignOut:()->Unit,continueName:String="",onContinue:()->Unit={}){
     WatchList{
         item{Label("CaraTiempo",17.sp,FontWeight.Bold,modifier=Modifier.padding(bottom=3.dp).semantics{heading()})}
+        if(continueName.isNotBlank())item{Pill("Continue call",Sky,enabled=!busy,onClick=onContinue)}
         if(notice.isNotEmpty())item{Label(notice,13.sp,color=Quiet,lines=4,modifier=Modifier.padding(horizontal=14.dp,vertical=3.dp))}
         if(contacts.isEmpty())item{Label(if(loaded)"Add contacts on your phone. They appear here." else "Loading contacts…",14.sp,color=Quiet,lines=4,modifier=Modifier.padding(horizontal=14.dp,vertical=10.dp))}
         items(contacts,key={it.id}){c->
