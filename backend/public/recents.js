@@ -47,14 +47,14 @@ export function createRecents({api,action,t,lang,nameOf,avatarFor,iconButton,but
   $('tabRecents').setAttribute('aria-label',t('recents')+(missed?', '+missed+' '+t('missedCount'):''));
  }
  function row(group){
-  const c=group[0],name=nameOf(c.username),e=document.createElement('article');e.className='contact recent';
+  const c=group[0],name=c.displayName||nameOf(c.username),e=document.createElement('article');e.className='contact recent';
   const body=document.createElement('div'),title=document.createElement('button'),h=document.createElement('h3'),sub=document.createElement('p'),time=document.createElement('time');
   body.className='contact-body';title.type='button';title.className='contact-title';title.setAttribute('aria-label',t('details')+' '+name+', '+t(kindOf(c)[1]+(c.video?'Video':'Voice'))+', '+clock(c.created));title.onclick=()=>details(group);
   h.textContent=name+(group.length>1?' ('+group.length+')':'');if(isMissed(c))h.className='missed-mark';
   const words=document.createElement('span');words.textContent=t(kindOf(c)[0])+(c.duration&&group.length===1?', '+duration(c.duration,t,true):'');
   sub.append(arrow(c),icon(c.video?'i-video':'i-call'),words);time.textContent=clock(c.created);time.dateTime=new Date(c.created).toISOString();
   title.append(h,sub);body.append(title,time);
-  if(callable(c))body.append(iconButton(c.video?'i-video':'i-call',t(c.video?'videoCallName':'callName')+' '+name,()=>startCall({id:c.userId,username:c.username},c.video)));
+  if(callable(c))body.append(iconButton(c.video?'i-video':'i-call',t(c.video?'videoCallName':'callName')+' '+name,()=>startCall({id:c.userId,username:c.username,displayName:c.displayName},c.video)));
   e.append(avatarFor(name),body);return e;
  }
  function render(){
@@ -93,10 +93,10 @@ export function createRecents({api,action,t,lang,nameOf,avatarFor,iconButton,but
   if(name==='recents'&&signedIn()){window.scrollTo(0,0);seen();if(shown!==revision||!loaded)action(()=>load())}
  }
  function details(group){
-  open=group;const c=group[0],name=nameOf(c.username),can=callable(c);
+  open=group;const c=group[0],name=c.displayName||nameOf(c.username),can=callable(c);
   $('recentAvatar').textContent=name.slice(0,1);$('recentName').textContent=name;$('recentUser').textContent='@'+c.username;
   $('recentCalls').hidden=!can;$('recentNote').hidden=can;$('recentNote').textContent=t('notCallable');
-  const call=video=>{closeSheet('recentSheet');action(()=>startCall({id:c.userId,username:c.username},video))};
+  const call=video=>{closeSheet('recentSheet');action(()=>startCall({id:c.userId,username:c.username,displayName:c.displayName},video))};
   $('recentVoice').onclick=()=>call(false);$('recentVideo').onclick=()=>call(true);
   const list=$('recentRecords');list.replaceChildren(...group.map(r=>{
    const e=document.createElement('li'),text=document.createElement('div'),h=document.createElement('strong'),p=document.createElement('p');

@@ -13,12 +13,15 @@ const strings={
   callEnded:'Llamada finalizada.',micError:'Micrófono no disponible. Revisa los permisos e intenta de nuevo.',micLost:'Micrófono desconectado.',accountInvalid:'Llamada no disponible. Intenta de nuevo.',deviceBusy:'Contestada en otro dispositivo.',busyNow:'Está en otra llamada. Intenta más tarde.',callDeclined:'Llamada rechazada.',noAnswer:'Sin respuesta.',callFailed:'La llamada no se pudo conectar.',replaced:'La llamada se abrió en otro dispositivo.',expired:'La llamada terminó o venció.',full:'La llamada está llena.',joinError:'No se pudo entrar a la llamada.',relayError:'Relay no disponible.',
   notifyTitle:'Recibe llamadas con CaraTiempo cerrado',notifyAsk:'Este dispositivo te avisará cuando te llame un contacto.',notifyInstall:'En iPhone, primero agrega CaraTiempo a la pantalla de inicio.',notNow:'Ahora no',notifyOn:'Activar',showHow:'Ver cómo',notifySetting:'Avisos de llamadas',notifyTest:'Enviar una prueba',testSent:'Bloquea el teléfono ahora. La prueba llega en unos 5 segundos.',reachOn:'Las llamadas también llegan a este dispositivo con CaraTiempo cerrado.',notifyHintOn:'Recibes un aviso por cada llamada. Los modos de concentración o No molestar pueden ocultarlo.',notifyHintOff:'Las llamadas solo aparecen con CaraTiempo abierto.',notifyBlocked:'Los avisos están bloqueados. Permítelos para CaraTiempo en los ajustes de este dispositivo.',notifyNone:'Este navegador no puede recibir avisos de llamadas.',notifyFailed:'No se pudieron activar los avisos. Intenta de nuevo.',installTitle:'Agrega CaraTiempo a la pantalla de inicio',installIntro:'El iPhone solo deja avisar a las apps de la pantalla de inicio.',installStep1:'En Safari, toca Compartir',installStep2:'Elige Agregar a inicio',installStep3:'Abre CaraTiempo desde su nuevo icono, entra y activa los avisos'}
 };
+Object.assign(strings.en,{forgot:'Forgot password?',recoveryHelp:'Enter your saved recovery code. All devices will be signed out.',recoveryCode:'Recovery code',confirmPassword:'Confirm password',resetPassword:'Reset password',security:'Account and security',displayName:'Display name',saveName:'Save name',changePassword:'Change password',changeHelp:'Other devices will be signed out. Your recovery code becomes invalid.',currentPassword:'Current password',codeHelp:'Create or replace your one-time recovery code. Save it somewhere safe; it will not be shown again.',createCode:'Create recovery code',passwordHint:'Save a recovery code in Settings after signing in.',passwordMismatch:'Passwords do not match.',passwordChanged:'Password changed. Create a new recovery code.',resetDone:'Password reset. Sign in with your new password.',nameSaved:'Display name saved.',codeSaved:'Save this code now; never share it.'});
+Object.assign(strings.es,{forgot:'¿Olvidaste la contraseña?',recoveryHelp:'Escribe tu código de recuperación. Se cerrarán todas las sesiones.',recoveryCode:'Código de recuperación',confirmPassword:'Confirmar contraseña',resetPassword:'Restablecer contraseña',security:'Cuenta y seguridad',displayName:'Nombre visible',saveName:'Guardar nombre',changePassword:'Cambiar contraseña',changeHelp:'Se cerrarán las sesiones de otros dispositivos. Tu código anterior dejará de funcionar.',currentPassword:'Contraseña actual',codeHelp:'Crea o reemplaza tu código de un solo uso. Guárdalo en un lugar seguro.',createCode:'Crear código de recuperación',passwordHint:'Guarda un código de recuperación en Ajustes después de entrar.',passwordMismatch:'Las contraseñas no coinciden.',passwordChanged:'Contraseña cambiada. Crea un código nuevo.',resetDone:'Contraseña restablecida. Entra con tu contraseña nueva.',nameSaved:'Nombre guardado.',codeSaved:'Guarda este código ahora; nunca lo compartas.'});
 for(const l of ['en','es'])Object.assign(strings[l],recentsText[l]);
 let lang='en';try{lang=JSON.parse(localStorage.getItem('vr2.lang'))||(navigator.language?.startsWith('es')?'es':'en')}catch{}if(!strings[lang])lang='en';
 // Some texts have a version for computers.
 const t=k=>(desk.matches&&strings[lang][k+'PC'])||strings[lang][k]||k;
 // Usernames are stored in lower case; show them as a name.
 const nameOf=u=>u.charAt(0).toUpperCase()+u.slice(1);
+const labelOf=u=>u.displayName||nameOf(u.username);
 // Stay signed in on this device. Older versions kept the session only while the tab was open.
 const stored=()=>{try{return localStorage.getItem('ct.token')||''}catch{return ''}};
 const remember=value=>{try{if(value)localStorage.setItem('ct.token',value);else localStorage.removeItem('ct.token')}catch{}};
@@ -54,7 +57,7 @@ async function api(path,body,credential=token){
  if(!response.ok){if(response.status===401&&credential&&token===credential)clear();throw Error(data.code==='busy'?t('busyNow'):data.error||t('unavailable'))}
  return data;
 }
-function clear(){if(stored()===token)remember('');token='';confirmed=false;people=[];sessionStorage.removeItem('ct.token');sessionStorage.removeItem('ct.callContext');stopRinging();closeAll();document.body.classList.add('signed-out');$('login').hidden=false;$('lobby').hidden=true;$('stage').hidden=true;chosen='';sequence++;lastDirectory=0;document.title='CaraTiempo';$('username').value='';$('password').value='';friendSignature='';callSignature='';recents?.reset();for(const id of ['friends','incoming','results','deviceList'])$(id).replaceChildren();$('incoming').hidden=true;updateInert()}
+function clear(){clearSecurity();if(stored()===token)remember('');token='';confirmed=false;people=[];sessionStorage.removeItem('ct.token');sessionStorage.removeItem('ct.callContext');stopRinging();closeAll();document.body.classList.add('signed-out');$('login').hidden=false;$('lobby').hidden=true;$('stage').hidden=true;chosen='';sequence++;lastDirectory=0;document.title='CaraTiempo';$('username').value='';$('password').value='';friendSignature='';callSignature='';recents?.reset();for(const id of ['friends','incoming','results','deviceList'])$(id).replaceChildren();$('incoming').hidden=true;updateInert()}
 async function action(fn){if(busy)return;busy=true;sequence++;notice();try{await fn()}catch(e){notice(e.message&&e.name==='Error'?e.message:t('failed'))}finally{busy=false}}
 function button(label,fn,style='text'){const e=document.createElement('button');e.type='button';e.textContent=label;e.className=style;e.onclick=()=>action(fn);return e}
 function iconButton(icon,label,fn,style=''){const e=button('',fn,'round '+icon+' '+style);e.setAttribute('aria-label',label);return e}
@@ -120,7 +123,7 @@ function renderStage(){
  if(!people.some(u=>u.id===chosen))chosen=people[0]?.id||'';
  const u=people.find(p=>p.id===chosen);
  $('stage').hidden=false;$('stage').classList.toggle('nobody',!u);$('stageCalls').hidden=$('stageRemove').hidden=!u;
- $('stageName').textContent=u?nameOf(u.username):t('welcome');
+ $('stageName').textContent=u?labelOf(u):t('welcome');
  if(u){$('stageVideo').onclick=()=>action(()=>startCall(u,true));$('stageVoice').onclick=()=>action(()=>startCall(u,false));$('stageRemove').onclick=()=>askRemove(u)}
  markPeople();
 }
@@ -130,14 +133,14 @@ function pick(u){
  chosen=u.id;renderStage();if(frameOpen())closeFrame();
 }
 function renderFriends(friends){
- const signature=JSON.stringify(friends.map(u=>[u.id,u.username,u.status,u.outgoing]));
+ const signature=JSON.stringify(friends.map(u=>[u.id,u.username,u.displayName,u.status,u.outgoing]));
  if(signature===friendSignature)return;
  friendSignature=signature;
  const list=$('friends');list.replaceChildren();
  const accepted=people=friends.filter(u=>u.status==='accepted');const requests=friends.filter(u=>u.status!=='accepted').sort((a,b)=>a.outgoing-b.outgoing);
  if(requests.length)section(list,t('requests'));
  for(const u of requests){
-  const name=nameOf(u.username),row=contact(list,name,t(u.outgoing?'requestSent':'wants'));
+  const name=labelOf(u),row=contact(list,name,t(u.outgoing?'requestSent':'wants'));
   const drop=async()=>{await api('friends/respond',{id:u.id,action:'remove'});await refresh()};
   if(u.outgoing)row.append(button(t('cancel'),drop,'text muted'));
   else row.append(iconButton('i-close',t('decline')+' '+name,drop,'quiet'),button(t('accept'),async()=>{await api('friends/respond',{id:u.id,action:'accept'});await refresh()},'pill small'));
@@ -145,7 +148,7 @@ function renderFriends(friends){
  section(list,t('contacts'));
  if(!accepted.length){const p=document.createElement('p');p.className='empty';p.textContent=t('empty');list.append(p)}
  for(const u of accepted){
-  const name=nameOf(u.username),row=contact(list,name,'',{open:()=>pick(u)});
+  const name=labelOf(u),row=contact(list,name,'',{open:()=>pick(u)});
   row.parentElement.dataset.user=u.id;row.parentElement.dataset.name=u.username;
   row.append(iconButton('i-call',t('callName')+' '+name,()=>startCall(u,false)),iconButton('i-video',t('videoCallName')+' '+name,()=>startCall(u,true)));
  }
@@ -171,15 +174,15 @@ $('notifyYes').onclick=()=>action(enableNotify);
 $('notifyLater').onclick=()=>{try{localStorage.setItem('vr2.notifyLater',String(Date.now()))}catch{}renderNotify()};
 $('notifySwitch').onchange=()=>action($('notifySwitch').checked?enableNotify:async()=>{try{await turnOff(api)}finally{renderNotify()}});
 $('notifyTest').onclick=()=>action(async()=>{await api('push/test',{});notice(t('testSent'))});
-async function startCall(u,video){if(callOpen()||!token)return;const credential=token;const call=await api('calls/create',{id:u.id,video});if(token===credential)join(call.id,u.username,video,true);else api('calls/end',{id:call.id},credential).catch(()=>{})}
+async function startCall(u,video){if(callOpen()||!token)return;const credential=token;const call=await api('calls/create',{id:u.id,video});if(token===credential)join(call.id,labelOf(u),video,true);else api('calls/end',{id:call.id},credential).catch(()=>{})}
 function showContact(u){
- const name=nameOf(u.username);
+ const name=labelOf(u);
  $('contactAvatar').textContent=name.slice(0,1);$('contactName').textContent=name;$('contactUser').textContent='@'+u.username;
  $('contactVoice').onclick=()=>{closeSheet('contactSheet');action(()=>startCall(u,false))};$('contactVideo').onclick=()=>{closeSheet('contactSheet');action(()=>startCall(u,true))};
  $('contactRemove').onclick=()=>{closeSheet('contactSheet');askRemove(u)};
  openSheet('contactSheet');
 }
-function askRemove(u){ask(t('removeTitle')+' '+nameOf(u.username)+'?',t('removeText'),t('remove'),async()=>{await api('friends/respond',{id:u.id,action:'remove'});await refresh()})}
+function askRemove(u){ask(t('removeTitle')+' '+labelOf(u)+'?',t('removeText'),t('remove'),async()=>{await api('friends/respond',{id:u.id,action:'remove'});await refresh()})}
 function setLink(text){$('connectionState').textContent=$('footState').lastElementChild.textContent=text;$('footState').classList.remove('offline')}
 async function refresh(directory=true){
  if(!token)return;
@@ -187,7 +190,7 @@ async function refresh(directory=true){
  const result=await Promise.all(directory?[api('me'),api('friends'),api('calls')]:[api('calls')]);
  if(n!==sequence||token!==credential)return;
  const incoming=directory?result[2]:result[0];
- if(directory){const [me,f,c]=result;$('who').textContent='@'+me.username;$('accountName').textContent=nameOf(me.username);$('footName').textContent=nameOf(me.username);$('footAvatar').textContent=$('meAvatar').textContent=$('accountAvatar').textContent=me.username.slice(0,1).toUpperCase();document.body.classList.remove('signed-out');$('login').hidden=true;$('lobby').hidden=false;renderFriends(f.friends);renderNotify();lastDirectory=Date.now();renderIncoming(c.calls);if(!confirmed){confirmed=true;keepOn((path,body)=>{if(token!==credential)throw Error('Session changed');return api(path,body,credential)},lang).catch(()=>{if(token===credential)confirmed=false})}}
+ if(directory){const [me,f,c]=result;if(document.activeElement!==$('displayName'))$('displayName').value=me.displayName||'';$('who').textContent='@'+me.username;$('accountName').textContent=labelOf(me);$('footName').textContent=labelOf(me);$('footAvatar').textContent=$('meAvatar').textContent=$('accountAvatar').textContent=me.username.slice(0,1).toUpperCase();document.body.classList.remove('signed-out');$('login').hidden=true;$('lobby').hidden=false;renderFriends(f.friends);renderNotify();lastDirectory=Date.now();renderIncoming(c.calls);if(!confirmed){confirmed=true;keepOn((path,body)=>{if(token!==credential)throw Error('Session changed');return api(path,body,credential)},lang).catch(()=>{if(token===credential)confirmed=false})}}
  else renderIncoming(incoming.calls);
  if(token===credential)await recents.sync(incoming);
  if(n!==sequence||token!==credential)return;
@@ -266,3 +269,23 @@ navigator.serviceWorker?.addEventListener('message',e=>{if(e.data?.type==='open'
 window.addEventListener('pageshow',poll);
 window.addEventListener('online',poll);
 startWorker();
+
+function clearSecurity(){
+ for(const id of ['changeForm','codeForm','recoverForm'])$(id)?.reset();
+ const shown=$('newCode');if(shown){shown.textContent='';shown.hidden=true}
+}
+$('settings').addEventListener('close',clearSecurity);
+$('recoverToggle').onclick=()=>{$('recoverForm').hidden=!$('recoverForm').hidden;if(!$('recoverForm').hidden)$('recoverUser').value=$('username').value;else $('recoverForm').reset()};
+$('profileForm').onsubmit=e=>{e.preventDefault();action(async()=>{await api('profile',{displayName:$('displayName').value});await refresh();notice(t('nameSaved'))})};
+$('changeForm').onsubmit=e=>{e.preventDefault();action(async()=>{
+ if($('newPassword').value!==$('newConfirm').value)throw Error(t('passwordMismatch'));
+ await api('password/change',{currentPassword:$('oldPassword').value,newPassword:$('newPassword').value});clearSecurity();notice(t('passwordChanged'));
+})};
+$('codeForm').onsubmit=e=>{e.preventDefault();action(async()=>{
+ const result=await api('recovery/create',{currentPassword:$('codePassword').value});$('codeForm').reset();$('newCode').textContent=t('codeSaved')+' '+result.code;$('newCode').hidden=false;
+})};
+$('recoverForm').onsubmit=e=>{e.preventDefault();action(async()=>{
+ if($('recoverPassword').value!==$('recoverConfirm').value)throw Error(t('passwordMismatch'));
+ await api('recovery/reset',{username:$('recoverUser').value,code:$('recoverCode').value,password:$('recoverPassword').value},'');
+ $('username').value=$('recoverUser').value;clearSecurity();$('recoverForm').hidden=true;notice(t('resetDone'));
+})};

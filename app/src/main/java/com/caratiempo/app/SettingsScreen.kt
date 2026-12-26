@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.sp
 
 internal fun shortName(q:Quality)=when(q){Quality.SAVER->"Saver";Quality.BALANCED->"Medium";Quality.HD->"High";Quality.MAX->"Max"}
 
-@Composable internal fun SettingsScreen(username:String,devices:List<Device>,wifi:Quality,mobile:Quality,roomSaved:Boolean,busy:Boolean,notice:String,
+@Composable internal fun SettingsScreen(username:String,alias:String,devices:List<Device>,wifi:Quality,mobile:Quality,roomSaved:Boolean,busy:Boolean,notice:String,
     onDismissNotice:()->Unit,onClose:()->Unit,onSignOut:()->Unit,onRemoveDevice:(Device)->Unit,onQuality:(Boolean,Quality)->Unit,onForgetRoom:()->Unit,onMicTest:()->Unit,systemEcho:Boolean,onSystemEcho:(Boolean)->Unit,notifications:@Composable ()->Unit,updates:@Composable ()->Unit){
     val p=LocalPalette.current
     Column(Modifier.fillMaxSize().background(p.background).verticalScroll(rememberScrollState()).safeDrawingPadding().padding(start=20.dp,end=20.dp,top=10.dp,bottom=24.dp),
@@ -48,7 +48,7 @@ internal fun shortName(q:Quality)=when(q){Quality.SAVER->"Saver";Quality.BALANCE
         if(username.isNotEmpty())Group{
             Row(Modifier.heightIn(min=84.dp),verticalAlignment=Alignment.CenterVertically){
                 InitialAvatar(username,52.dp);Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)){Label(displayName(username),19.sp,FontWeight.Bold,lines=1);Label("@$username",14.sp,color=p.muted,lines=1)}
+                Column(Modifier.weight(1f)){Label(alias.ifBlank{displayName(username)},19.sp,FontWeight.Bold,lines=1);Label("@$username",14.sp,color=p.muted,lines=1)}
                 TextAction("Sign out",p.danger,enabled=!busy,onClick=onSignOut)
             }
         }
@@ -56,7 +56,7 @@ internal fun shortName(q:Quality)=when(q){Quality.SAVER->"Saver";Quality.BALANCE
             Column(Modifier.padding(vertical=16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
                 QualityPicker("Quality on Wi-Fi",wifi){onQuality(true,it)}
                 QualityPicker("Quality on mobile data",mobile){onQuality(false,it)}
-                Label("Calls adjust by themselves when the connection is slow.",14.sp,FontWeight.Normal,p.muted)
+                Label("Calls adapt to network changes and reduce video quality if the phone heats up.",14.sp,FontWeight.Normal,p.muted)
             }
         }
         if(username.isNotEmpty())Group{notifications()}

@@ -5,6 +5,9 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.net.ConnectivityManager
+import android.net.Network
 import okhttp3.*
 import org.json.JSONObject
 import org.json.JSONArray
@@ -40,6 +43,11 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
     private var password=""
     private var room=""
     private var contactName="Private Room"
+    private val power=context.getSystemService(PowerManager::class.java)
+    private val connectivity=context.getSystemService(ConnectivityManager::class.java)
+    private val heat=ThermalQualityPolicy()
+    private var observedNetwork:Network?=connectivity.activeNetwork
+    private var offlineSince=0L
     private var quality=Preferences.quality(context,Preferences.wifi(context))
     private var peerSyncSafe=false
     private val syncTracker=AvSyncTracker()
@@ -48,7 +56,7 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
     private val echoLabel=if(systemEcho)"Device AEC requested" else "WebRTC AEC"
     private fun cameraFps()=if(peerSyncSafe)minOf(quality.fps,30) else quality.fps
     private fun cameraRate()=if(peerSyncSafe)minOf(quality.videoRate,8_000_000) else quality.videoRate
-    private fun cameraLabel()=if(peerSyncSafe&&quality.fps>30) "1080p · 30 FPS · iPhone compatibility" else quality.label
+    private fun cameraLabel()=(if(peerSyncSafe&&quality.fps>30) "1080p · 30 FPS · iPhone compatibility" else quality.label)+(if(heat.limited) " · thermal protection" else "")
     private var reconnects=0
     private var requestInvite=true
     private var lastPong=0L
@@ -61,7 +69,14 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
             if(stopped)return
             if(lastPong>0&&System.currentTimeMillis()-lastPong>55_000){socket?.cancel();lastPong=0}
             send("ping")
-            val current=Preferences.quality(context,Preferences.wifi(context))
+            val activeNetwork=connectivity.activeNetwork
+            if(activeNetwork!=null&&activeNetwork!=observedNetwork){
+                observedNetwork=activeNetwork
+                // Keep a healthy media path; restart only if ICE has stopped working.
+                if(!Calls.state.value.connected&&pair!=null)restart()
+            }
+            val preferred=Preferences.quality(context,Preferences.wifi(context))
+            val current=Quality.entries[heat.select(preferred.ordinal,power.currentThermalStatus,android.os.SystemClock.elapsedRealtime())]
             if(current!=quality){
                 quality=current
                 Calls.update{it.copy(quality=cameraLabel())}
@@ -141,6 +156,14 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
     fun invite(){if(Calls.state.value.canInvite)send("invite")}
     private fun connect(){
         if(stopped)return
+        // A Wi-Fi/mobile switch can briefly leave no default network.
+        if(connectivity.activeNetwork==null){
+            val now=android.os.SystemClock.elapsedRealtime()
+            if(offlineSince==0L)offlineSince=now
+            if(now-offlineSince>=60_000){fail("Connection lost. Please call again.");return}
+            main.postDelayed({connect()},1500);return
+        }
+        offlineSince=0
         signalingGate.reset()
         socket=client.newWebSocket(Request.Builder().url(BASE.replace("https://","wss://")+"/socket"+if(room.isNotEmpty())"/"+room else "").build(),object:WebSocketListener(){
             override fun onOpen(ws:WebSocket,response:Response){main.post{if(socket===ws&&!stopped){
@@ -154,10 +177,10 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
     private fun lost(ws:WebSocket){
         if(stopped||socket!==ws)return
         socket=null;signalingGate.reset();closePeer();lastPong=0
-        if(reconnects++>=3){fail("Connection lost. Please call again.");return}
+        if(connectivity.activeNetwork!=null&&reconnects++>=8){fail("Connection lost. Please call again.");return}
         requestInvite=room.isEmpty()
         Calls.update{it.copy(status="Reconnecting…",connected=false,invite=null,canInvite=false)}
-        main.postDelayed({connect()},1500L*reconnects)
+        main.postDelayed({connect()},(1500L*reconnects.coerceAtLeast(1)).coerceAtMost(5000))
     }
     private fun send(type:String,vararg fields:Pair<String,Any?>){
         val activeSocket=socket?:return

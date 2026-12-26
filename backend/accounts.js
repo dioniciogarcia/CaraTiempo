@@ -15,6 +15,7 @@ const digest=async value=>hex(await crypto.subtle.digest('SHA-256',encoder.encod
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
 const tokenOK=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const username=x=>typeof x==='string'?x.trim().toLowerCase():'';
+const passwordOK=x=>typeof x==='string'&&x.length>=8&&x.length<=128;
 const nameOK=x=>/^[a-z0-9_]{3,24}$/.test(x);
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const error=(message,status=400)=>json({error:message},status);
@@ -48,6 +49,8 @@ export class Accounts {
       'CREATE INDEX IF NOT EXISTS missed_callee ON missed(callee,created)',
       // Which device took the call, when media first connected, and when the conversation was interrupted.
       "CREATE TABLE IF NOT EXISTS call_state (id TEXT PRIMARY KEY, device TEXT NOT NULL DEFAULT '', connected INTEGER NOT NULL DEFAULT 0, idle INTEGER NOT NULL DEFAULT 0, logged INTEGER NOT NULL DEFAULT 0)",
+      'CREATE TABLE IF NOT EXISTS recovery_codes (user_id TEXT PRIMARY KEY, hash TEXT NOT NULL)',
+      'CREATE TABLE IF NOT EXISTS account_profiles (user_id TEXT PRIMARY KEY, display_name TEXT NOT NULL)',
       'CREATE TABLE IF NOT EXISTS history_rev (user_id TEXT PRIMARY KEY, rev INTEGER NOT NULL)'
     ])this.sql.exec(s);
     this.historyTables();
@@ -75,6 +78,10 @@ export class Accounts {
     if(!tokenOK(token))return null;
     const h=await digest(token);
     return this.row('SELECT s.*,u.username FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.hash=? AND s.expires>?',h,Date.now())||null;
+  }
+  profile(id){return this.row('SELECT display_name FROM account_profiles WHERE user_id=?',id)?.display_name||''}
+  revokeOthers(id,keep=''){
+    for(const table of ['sessions','push_subs','fcm_subs'])this.run('DELETE FROM '+table+' WHERE user_id=? AND device_id<>?',id,keep);
   }
   relationship(a,b){return this.row('SELECT * FROM friends WHERE a=? AND b=?',...[a,b].sort())}
   background(work){const done=work.catch(e=>console.error('Notification failed',e?.name));this.ctx.waitUntil?.(done);return done}
@@ -286,6 +293,7 @@ export class Accounts {
         if(!user||!equal(hash,user.password_hash))return error('Incorrect username or password',401);
       }
       const token=random(), hash=await digest(token);
+      if(!signup&&this.row('SELECT password_hash FROM users WHERE id=?',user.id)?.password_hash!==user.password_hash)return error('Incorrect username or password',401);
       if(this.row('SELECT COUNT(*) AS n FROM sessions WHERE user_id=? AND device_id<>?',user.id,device).n>=20)return error('Device limit reached. Remove an old device.',409);
       this.run('INSERT INTO sessions VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,device_id) DO UPDATE SET hash=excluded.hash,device_name=excluded.device_name,platform=excluded.platform,expires=excluded.expires,created=excluded.created',hash,user.id,device,deviceName||'Unknown device', ['android','web','wear','tv','windows'].includes(body.platform)?body.platform:'other',now+SESSION_LIFE,now);
       // A browser that changes accounts must not keep getting the previous person's calls.
@@ -293,22 +301,60 @@ export class Accounts {
       this.run('DELETE FROM fcm_subs WHERE device_id=?',device);
       return json({token,user:{id:user.id,username:user.username}});
     }
+    if(path==='/api/recovery/reset'&&method==='POST'){
+      const name=username(body.username),code=typeof body.code==='string'?body.code.trim().toLowerCase():'';
+      if(!nameOK(name)||!tokenOK(code)||!passwordOK(body.password))return error('Enter your username, recovery code and a new password (8–128 characters).');
+      if(!this.rate('recover-ip:'+ip,10,600000)||!this.rate('recover-user:'+name,5,600000))return error('Too many attempts. Try again later.',429);
+      const user=this.row('SELECT id,password_hash FROM users WHERE username=?',name),hash=await digest(code);
+      const saved=user&&this.row('SELECT hash FROM recovery_codes WHERE user_id=?',user.id);
+      if(!saved||!equal(hash,saved.hash))return error('Invalid username or recovery code.',403);
+      const salt=random(),updated=await passwordHash(body.password,salt,this.env.ACCOUNT_PEPPER);
+      // No await between this recheck and consuming the one-time code.
+      if(this.row('SELECT hash FROM recovery_codes WHERE user_id=?',user.id)?.hash!==hash||this.row('SELECT password_hash FROM users WHERE id=?',user.id)?.password_hash!==user.password_hash)return error('Invalid username or recovery code.',403);
+      this.run('DELETE FROM recovery_codes WHERE user_id=?',user.id);
+      this.run('UPDATE users SET salt=?,password_hash=? WHERE id=?',salt,updated,user.id);
+      this.revokeOthers(user.id);
+      return json({ok:true});
+    }
     const s=await this.auth(req.headers.get('Authorization')?.replace(/^Bearer /,''));
     if(!s)return error('Sign in again',401);
     const id=s.user_id;
     // Using the app keeps you signed in; only a month without opening it signs you out.
     if(s.expires<now+SESSION_LIFE-DAY)this.run('UPDATE sessions SET expires=? WHERE hash=?',now+SESSION_LIFE,s.hash);
     if(!this.rate('user:'+id,180,60000))return error('Too many requests',429);
-    if(path==='/api/me'&&method==='GET')return json({id,username:s.username});
+    if(path==='/api/me'&&method==='GET')return json({id,username:s.username,displayName:this.profile(id)});
+    if(path==='/api/profile'&&method==='POST'){
+      const name=typeof body.displayName==='string'?body.displayName.trim().normalize('NFC'):null;
+      if(name===null||name.length>48||/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(name))return error('Display name must be 48 characters or fewer.');
+      if(name)this.run('INSERT OR REPLACE INTO account_profiles VALUES(?,?)',id,name);
+      else this.run('DELETE FROM account_profiles WHERE user_id=?',id);
+      for(const peer of this.rows('SELECT CASE WHEN a=? THEN b ELSE a END AS id FROM friends WHERE a=? OR b=?',id,id,id))this.bump(peer.id);
+      this.bump(id);return json({ok:true,displayName:name});
+    }
+    if(path==='/api/security'&&method==='GET')return json({recovery:!!this.row('SELECT hash FROM recovery_codes WHERE user_id=?',id)});
+    if((path==='/api/password/change'||path==='/api/recovery/create')&&method==='POST'){
+      if(!passwordOK(body.currentPassword)||(path.endsWith('/change')&&!passwordOK(body.newPassword)))return error('Enter your current password and a valid new password.');
+      if(!this.rate('security:'+id,8,600000))return error('Too many attempts. Try again later.',429);
+      const user=this.row('SELECT salt,password_hash FROM users WHERE id=?',id);
+      const checked=await passwordHash(body.currentPassword,user.salt,this.env.ACCOUNT_PEPPER);
+      if(!equal(checked,user.password_hash))return error('Current password is incorrect.',403);
+      const code=path.endsWith('/create')?random():null;
+      const salt=code?null:random(),updated=code?await digest(code):await passwordHash(body.newPassword,salt,this.env.ACCOUNT_PEPPER);
+      if(this.row('SELECT password_hash FROM users WHERE id=?',id)?.password_hash!==user.password_hash||!this.row('SELECT hash FROM sessions WHERE hash=? AND expires>?',s.hash,Date.now()))return error('Sign in again',401);
+      if(code){this.run('INSERT OR REPLACE INTO recovery_codes VALUES(?,?)',id,updated);return json({code})}
+      this.run('UPDATE users SET salt=?,password_hash=? WHERE id=?',salt,updated,id);
+      this.run('DELETE FROM recovery_codes WHERE user_id=?',id);
+      this.revokeOthers(id,s.device_id);return json({ok:true});
+    }
     if(path==='/api/logout'&&method==='POST'){this.run('DELETE FROM sessions WHERE hash=?',s.hash);this.run('DELETE FROM push_subs WHERE user_id=? AND device_id=?',id,s.device_id);this.run('DELETE FROM fcm_subs WHERE user_id=? AND device_id=?',id,s.device_id);this.listening.delete(id+s.device_id);return json({ok:true})}
     if(path==='/api/devices'&&method==='GET')return json({devices:this.rows('SELECT device_id AS id,device_name AS name,platform,created FROM sessions WHERE user_id=? AND expires>? ORDER BY created DESC',id,now),current:s.device_id});
     if(path==='/api/devices/revoke'&&method==='POST'&&uuid(body.id)){this.run('DELETE FROM sessions WHERE user_id=? AND device_id=?',id,body.id);this.run('DELETE FROM push_subs WHERE user_id=? AND device_id=?',id,body.id);this.run('DELETE FROM fcm_subs WHERE user_id=? AND device_id=?',id,body.id);return json({ok:true})}
     if(path==='/api/search'&&method==='GET'){
       const name=username(new URL(req.url).searchParams.get('username'));if(!nameOK(name))return json({users:[]});
-      return json({users:this.rows('SELECT id,username FROM users WHERE username=? AND id<>?',name,id).map(u=>{const f=this.relationship(id,u.id);return {...u,status:f?.status||'none',outgoing:f?.requester===id}})});
+      return json({users:this.rows('SELECT id,username FROM users WHERE username=? AND id<>?',name,id).map(u=>{const f=this.relationship(id,u.id);return {...u,displayName:this.profile(u.id),status:f?.status||'none',outgoing:f?.requester===id}})});
     }
     if(path==='/api/friends'&&method==='GET'){
-      return json({friends:this.rows('SELECT u.id,u.username,f.status,f.requester FROM friends f JOIN users u ON u.id=CASE WHEN f.a=? THEN f.b ELSE f.a END WHERE f.a=? OR f.b=? ORDER BY u.username',id,id,id).map(u=>({id:u.id,username:u.username,status:u.status,outgoing:u.requester===id}))});
+      return json({friends:this.rows('SELECT u.id,u.username,p.display_name,f.status,f.requester FROM friends f JOIN users u ON u.id=CASE WHEN f.a=? THEN f.b ELSE f.a END LEFT JOIN account_profiles p ON p.user_id=u.id WHERE f.a=? OR f.b=? ORDER BY u.username',id,id,id).map(u=>({id:u.id,username:u.username,displayName:u.display_name||'',status:u.status,outgoing:u.requester===id}))});
     }
     if(path==='/api/friends/request'&&method==='POST'){
       const other=body.id;if(!uuid(other)||other===id||!this.row('SELECT id FROM users WHERE id=?',other))return error('User not found',404);
@@ -371,9 +417,9 @@ export class Accounts {
       const cursor=/^(\d{1,16})_([0-9a-f-]{36})$/i.exec(query.get('before')||'');
       if(query.get('before')&&!cursor)return error('Invalid page');
       const from=cursor?[Number(cursor[1]),Number(cursor[1]),cursor[2]]:[];
-      const found=this.rows('SELECT h.*,u.username FROM history h JOIN users u ON u.id=h.peer_id WHERE h.user_id=?'+only+(cursor?' AND h.created<=? AND (h.created<? OR h.call_id<?)':'')+' ORDER BY h.created DESC,h.call_id DESC LIMIT ?',id,...from,limit+1);
+      const found=this.rows('SELECT h.*,u.username,p.display_name FROM history h JOIN users u ON u.id=h.peer_id LEFT JOIN account_profiles p ON p.user_id=u.id WHERE h.user_id=?'+only+(cursor?' AND h.created<=? AND (h.created<? OR h.call_id<?)':'')+' ORDER BY h.created DESC,h.call_id DESC LIMIT ?',id,...from,limit+1);
       const page=found.slice(0,limit),last=page.at(-1);
-      return json({calls:page.map(h=>({id:h.call_id,userId:h.peer_id,username:h.username,video:!!h.video,outgoing:!!h.outgoing,status:h.status,created:h.created,connected:h.connected,ended:h.ended,duration:h.connected?Math.max(0,Math.round((h.ended-h.connected)/1000)):0})),
+      return json({calls:page.map(h=>({id:h.call_id,userId:h.peer_id,username:h.username,displayName:h.display_name||'',video:!!h.video,outgoing:!!h.outgoing,status:h.status,created:h.created,connected:h.connected,ended:h.ended,duration:h.connected?Math.max(0,Math.round((h.ended-h.connected)/1000)):0})),
         next:found.length>limit?last.created+'_'+last.call_id:null,rev:this.rev(id)});
     }
     if(path==='/api/history/delete'&&method==='POST'){

@@ -1,4 +1,6 @@
-# CaraTiempo backend + browser v0.6.0
+# CaraTiempo backend + browser v0.6.1
+
+0.6.1: Account display names and password changes, plus one-time recovery codes. Sign in before creating a code; save it privately. Password changes revoke other device sessions and invalidate the previous code. Password resets require the saved code and revoke all sessions. Existing accounts without a recovery code cannot be recovered this way. No email service is required.
 
 0.6.0: Recents (synced call history) and a complete call lifecycle.
 - **Tables, all additive:** `history` (one row per person per call, so each person deletes only their own), `call_state` (which device accepted, when media connected, when it was interrupted) and `history_rev` (a counter that tells open apps something changed). Existing tables are not altered. Earlier missed calls are copied into `history` once.

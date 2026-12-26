@@ -126,7 +126,7 @@ import java.util.Date
 
 @Composable private fun RecentRow(group:CallGroup,divider:Boolean,contact:Boolean,enabled:Boolean,onOpen:()->Unit,onCall:()->Unit){
     val p=LocalPalette.current
-    val c=group.first;val name=displayName(c.person.username)
+    val c=group.first;val name=c.person.label
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClickLabel="Call details",onClick=onOpen),verticalAlignment=Alignment.CenterVertically){
         InitialAvatar(name,46.dp);Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)){
@@ -150,7 +150,7 @@ import java.util.Date
 
 @Composable internal fun RecentSheet(group:CallGroup,contact:Boolean,onClose:()->Unit,onCall:(Boolean)->Unit,onDelete:(List<RecentCall>)->Unit){
     val p=LocalPalette.current
-    val name=displayName(group.person.username)
+    val name=group.person.label
     val context=LocalContext.current
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start=22.dp,end=22.dp,top=22.dp,bottom=16.dp)){
         Row(verticalAlignment=Alignment.CenterVertically){

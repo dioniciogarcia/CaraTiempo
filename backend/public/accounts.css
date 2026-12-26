@@ -116,3 +116,7 @@
 .steps li+li{border-top:1px solid var(--line)}
 .steps li::before{content:counter(step);flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--avatar);color:var(--on-avatar);font-weight:700}
 .steps .icon{margin-left:auto;color:var(--accent)}
+
+#newCode{overflow-wrap:anywhere;user-select:text} #profileForm,#changeForm,#codeForm{display:grid;gap:8px;padding-block:8px} #settings details>summary{padding:12px 0;cursor:pointer}
+
+#recoverForm[hidden],#newCode[hidden]{display:none!important}

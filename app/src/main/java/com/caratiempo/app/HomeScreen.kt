@@ -87,7 +87,7 @@ import androidx.compose.ui.unit.sp
         if(requests.isNotEmpty()){
             item(key="requests"){SectionTitle("Requests")}
             items(requests,key={"r"+it.id}){u->
-                val name=displayName(u.username)
+                val name=u.label
                 Row(Modifier.fillMaxWidth().heightIn(min=76.dp),verticalAlignment=Alignment.CenterVertically){
                     InitialAvatar(name,52.dp);Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)){
@@ -109,7 +109,7 @@ import androidx.compose.ui.unit.sp
             Label("Tap Add contact and type a friend's username. You can call each other once they accept.",16.sp,FontWeight.Normal,p.muted,Modifier.padding(top=8.dp,end=24.dp))
         }
         items(contacts,key={"c"+it.id}){u->
-            val name=displayName(u.username)
+            val name=u.label
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(enabled=!busy,onClickLabel="Contact options"){onOpen(u)}
                 .heightIn(min=76.dp),verticalAlignment=Alignment.CenterVertically){
                 InitialAvatar(name,52.dp);Spacer(Modifier.width(14.dp))
@@ -142,7 +142,7 @@ import androidx.compose.ui.unit.sp
     Box(Modifier.fillMaxSize().background(Color(0xFF080E1E).copy(alpha=scrim)))
 }
 
-@Composable internal fun SignInScreen(busy:Boolean,message:String,onSubmit:(String,String,Boolean)->Unit,onModeChange:()->Unit,onLink:()->Unit,onSettings:()->Unit){
+@Composable internal fun SignInScreen(busy:Boolean,message:String,onSubmit:(String,String,Boolean)->Unit,onModeChange:()->Unit,onLink:()->Unit,onSettings:()->Unit,onRecover:()->Unit){
     var username by rememberSaveable{mutableStateOf("")}
     // Deliberately not saved with the screen state.
     var password by remember{mutableStateOf("")}
@@ -171,11 +171,12 @@ import androidx.compose.ui.unit.sp
                         trailing={IconButton(onClick={visible=!visible}){Icon(if(visible)Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,if(visible)"Hide password" else "Show password",tint=Color(0xFFC6D2E4))}})
                     Spacer(Modifier.height(8.dp))
                     if(message.isNotEmpty())Label(message,15.sp,FontWeight.SemiBold,Color(0xFFFFB4AB))
-                    else Label("A lost password can't be recovered yet.",14.sp,FontWeight.Normal,Color(0xFFC6D2E4))
+                    else Label("Save a recovery code in Settings after signing in.",14.sp,FontWeight.Normal,Color(0xFFC6D2E4))
                     Spacer(Modifier.height(18.dp))
                     PillButton(if(busy)"One moment…" else if(create)"Create account" else "Sign in",Modifier.fillMaxWidth(),height=58.dp,textSize=17.sp,enabled=ready){onSubmit(username,password,create)}
                     Spacer(Modifier.height(6.dp))
                     TextAction(if(create)"I already have an account" else "Create an account",Color.White,Modifier.fillMaxWidth()){create=!create;onModeChange()}
+                    if(!create)TextAction("Forgot password?",Color.White,Modifier.fillMaxWidth(),onClick=onRecover)
                     TextAction("Call with a link",Color(0xFFC6D2E4),Modifier.fillMaxWidth(),onClick=onLink)
                     Spacer(Modifier.height(10.dp))
                 }
@@ -254,7 +255,7 @@ import androidx.compose.ui.unit.sp
 
 @Composable internal fun ContactSheet(person:Person,onClose:()->Unit,onCall:(Boolean)->Unit,onRemove:()->Unit){
     val p=LocalPalette.current
-    val name=displayName(person.username)
+    val name=person.label
     Column(Modifier.fillMaxWidth().padding(start=22.dp,end=22.dp,top=22.dp,bottom=16.dp)){
         Row(verticalAlignment=Alignment.CenterVertically){
             InitialAvatar(name,64.dp);Spacer(Modifier.width(16.dp))

@@ -10,13 +10,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-internal data class Person(val id:String,val username:String,val status:String,val outgoing:Boolean=false)
+internal data class Person(val id:String,val username:String,val status:String,val outgoing:Boolean=false,val alias:String=""){val label get()=alias.ifBlank{displayName(username)}}
 internal data class Device(val id:String,val name:String,val platform:String,val current:Boolean)
 
 /** Everything the screens know about the signed-in account. Drawing code never talks to the server directly. */
 internal class AccountState(private val context:Context,private val scope:CoroutineScope){
     var token by mutableStateOf(SecretStore.read(context,"account_session"));private set
     var username by mutableStateOf("");private set
+    var alias by mutableStateOf("");private set
     var people by mutableStateOf(emptyList<Person>());private set
     var results by mutableStateOf(emptyList<Person>());private set
     var devices by mutableStateOf(emptyList<Device>());private set
@@ -26,7 +27,7 @@ internal class AccountState(private val context:Context,private val scope:Corout
     val recents=RecentsState(scope,{token},::handle)
 
     private fun clear(){
-        SecretStore.clear(context,"account_session");IncomingCalls.clear(context);recents.reset();token="";username="";people=emptyList();results=emptyList();devices=emptyList()
+        SecretStore.clear(context,"account_session");IncomingCalls.clear(context);recents.reset();token="";username="";alias="";people=emptyList();results=emptyList();devices=emptyList()
     }
     private fun handle(e:Exception){
         if(e is AccountError&&e.status==401&&token.isNotEmpty())clear()
@@ -39,14 +40,14 @@ internal class AccountState(private val context:Context,private val scope:Corout
             try{block()}catch(e:CancellationException){throw e}catch(e:Exception){handle(e)}finally{busy=false}
         }
     }
-    private fun person(o:JSONObject)=Person(o.getString("id"),o.getString("username"),o.optString("status"),o.optBoolean("outgoing"))
+    private fun person(o:JSONObject)=Person(o.getString("id"),o.getString("username"),o.optString("status"),o.optBoolean("outgoing"),o.optString("displayName"))
     internal suspend fun refresh(credential:String){
         val me=AccountApi.request("me",credential)
         val f=AccountApi.request("friends",credential).optJSONArray("friends").objects().map(::person)
         val c=AccountApi.request("calls",credential)
         val now=System.currentTimeMillis()
         val i=c.optJSONArray("calls").objects().map{Ringing(it.getString("id"),it.getString("username"),it.optInt("video")==1,now+RingRules.LIFE)}
-        if(token==credential){username=me.getString("username");people=f;recents.revision=c.optLong("history",-1);recents.missed=c.optInt("missed");IncomingCalls.sync(context,i)}
+        if(token==credential){username=me.getString("username");alias=me.optString("displayName");people=f;recents.revision=c.optLong("history",-1);recents.missed=c.optInt("missed");IncomingCalls.sync(context,i)}
     }
     /** Runs until cancelled; call only while the app is visible and not in a call. */
     suspend fun poll(){
@@ -70,14 +71,14 @@ internal class AccountState(private val context:Context,private val scope:Corout
     }
     fun clearSearch(){results=emptyList();message=""}
     fun addFriend(person:Person)=action{
-        AccountApi.request("friends/request",token,JSONObject().put("id",person.id));results=emptyList();refresh(token);message="Request sent to ${displayName(person.username)}."
+        AccountApi.request("friends/request",token,JSONObject().put("id",person.id));results=emptyList();refresh(token);message="Request sent to ${person.label}."
     }
     fun respond(person:Person,accept:Boolean)=action{
         AccountApi.request("friends/respond",token,JSONObject().put("id",person.id).put("action",if(accept)"accept" else "remove"));refresh(token)
     }
     fun call(person:Person,video:Boolean,onCall:(CallLaunch)->Unit)=action{
         val call=AccountApi.request("calls/create",token,JSONObject().put("id",person.id).put("video",video))
-        onCall(CallLaunch(token,video,call.getString("id"),person.username))
+        onCall(CallLaunch(token,video,call.getString("id"),person.label))
     }
     private suspend fun fetchDevices(){
         val current=Preferences.device(context)

@@ -12,10 +12,17 @@
 <h1 id="loginTitle">CaraTiempo</h1><p class="login-sub" id="loginSub" data-t="signInSub">Sign in to call your contacts</p>
 <form id="credentials"><div class="field"><label for="username" data-t="username">Username</label><input id="username" required minlength="3" maxlength="24" autocapitalize="none" autocorrect="off" autocomplete="username" spellcheck="false" enterkeyhint="next"></div>
 <div class="field"><label for="password" data-t="password">Password</label><input id="password" type="password" required minlength="8" maxlength="128" autocomplete="current-password" enterkeyhint="go"><button type="button" class="round i-eye" id="showPassword" aria-label="Show password" data-l="showPassword"></button></div>
-<p class="hint" id="passwordHint" data-t="passwordHint">A lost password can't be recovered yet.</p>
+<p class="hint" id="passwordHint" data-t="passwordHint">Save a recovery code in Settings after signing in.</p>
 <p class="message" data-message role="status" hidden></p>
 <button class="pill wide" id="submit">Sign in</button></form>
 <button class="text wide" id="switch" type="button">Create an account</button>
+<button class="text wide" id="recoverToggle" type="button" data-t="forgot">Forgot password?</button>
+<form id="recoverForm" hidden><p class="hint" data-t="recoveryHelp">Enter your saved recovery code. All devices will be signed out.</p>
+<div class="field"><label for="recoverUser" data-t="username">Username</label><input id="recoverUser" required minlength="3" maxlength="24" autocomplete="username" autocapitalize="none"></div>
+<div class="field"><label for="recoverCode" data-t="recoveryCode">Recovery code</label><input id="recoverCode" required minlength="64" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+<div class="field"><label for="recoverPassword" data-t="newPassword">New password</label><input id="recoverPassword" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></div>
+<div class="field"><label for="recoverConfirm" data-t="confirmPassword">Confirm password</label><input id="recoverConfirm" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></div>
+<button class="pill wide" data-t="resetPassword">Reset password</button></form>
 <a class="login-room" href="/?room=1" data-t="room">Private room</a>
 </div></section>
 <section id="lobby" hidden>
@@ -61,6 +68,16 @@
 <div class="settings-body"><h2 id="sectionTitle" class="desk"></h2><div class="sheet-head phone"><h2 id="settingsTitle" tabindex="-1" autofocus data-t="settings">Settings</h2><button type="button" class="round quiet i-close" data-close aria-label="Close" data-l="close"></button></div>
 <p class="message" data-message role="status" hidden></p>
 <div class="group" data-s="account"><div class="contact account-row"><span class="avatar" id="accountAvatar" aria-hidden="true"></span><div class="contact-body"><div class="contact-title"><h3 id="accountName"></h3><p id="who"></p></div><button type="button" class="text danger" id="logout" data-t="signOut">Sign out</button></div></div></div>
+<div class="group" data-s="account"><h3 data-t="security">Account and security</h3>
+<form id="profileForm"><div class="field"><label for="displayName" data-t="displayName">Display name</label><input id="displayName" maxlength="48" autocomplete="nickname"></div><button type="submit" class="text" data-t="saveName">Save name</button></form>
+<details><summary data-t="changePassword">Change password</summary><form id="changeForm"><p class="hint" data-t="changeHelp">Other devices will be signed out. Your old recovery code becomes invalid.</p>
+<div class="field"><label for="oldPassword" data-t="currentPassword">Current password</label><input id="oldPassword" type="password" required minlength="8" maxlength="128" autocomplete="current-password"></div>
+<div class="field"><label for="newPassword" data-t="newPassword">New password</label><input id="newPassword" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></div>
+<div class="field"><label for="newConfirm" data-t="confirmPassword">Confirm password</label><input id="newConfirm" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></div>
+<button type="submit" class="text" data-t="changePassword">Change password</button></form></details>
+<details><summary data-t="recoveryCode">Recovery code</summary><form id="codeForm"><p class="hint" data-t="codeHelp">Create or replace your one-time recovery code. Save it somewhere safe; it will not be shown again.</p>
+<div class="field"><label for="codePassword" data-t="currentPassword">Current password</label><input id="codePassword" type="password" required minlength="8" maxlength="128" autocomplete="current-password"></div><button type="submit" class="text" data-t="createCode">Create recovery code</button></form>
+<p id="newCode" class="hint" hidden></p></details></div>
 <div class="group" data-s="look"><div class="set-row"><label for="themeChoice" data-t="theme">Appearance</label><select id="themeChoice"><option value="system" data-t="themeSystem">Same as phone</option><option value="light" data-t="themeLight">Light</option><option value="dark" data-t="themeDark">Dark</option></select></div>
 <div class="set-row"><label for="language" data-t="language">Language</label><select id="language"><option value="en">English</option><option value="es">Español</option></select></div></div>
 <div class="group" id="notifyGroup" data-s="notify" hidden><div class="set-row"><label for="notifySwitch" data-t="notifySetting">Call notifications</label><input id="notifySwitch" type="checkbox"></div><p class="hint" id="notifyHint"></p><button type="button" class="text" id="notifyTest" data-t="notifyTest" hidden>Send a test</button></div>

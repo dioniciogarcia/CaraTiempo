@@ -1,7 +1,10 @@
 package com.caratiempo.app
 
 import android.Manifest
+import android.app.PictureInPictureParams
+import android.content.res.Configuration
 import android.content.Intent
+import android.util.Rational
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -33,6 +36,17 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 class MainActivity:CallHost(){
     companion object{const val RECENTS="com.caratiempo.app.RECENTS"}
+    private val pip=mutableStateOf(false)
+    private val pipSupported get()=packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    private fun updatePip(enabled:Boolean){
+        if(!pipSupported)return
+        runCatching{setPictureInPictureParams(PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(9,16)).setAutoEnterEnabled(enabled).setSeamlessResizeEnabled(true).build())}
+    }
+    override fun onPictureInPictureModeChanged(inPip:Boolean,newConfig:Configuration){
+        super.onPictureInPictureModeChanged(inPip,newConfig)
+        pip.value=inPip
+    }
     private val problem=mutableStateOf("")
     /** Set when a missed-call notification opened the app. */
     private val openRecents=mutableStateOf(false)
@@ -64,6 +78,7 @@ class MainActivity:CallHost(){
     }
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
+        pip.value=isInPictureInPictureMode
         WindowCompat.setDecorFitsSystemWindows(window,false)
         window.statusBarColor=android.graphics.Color.TRANSPARENT
         window.navigationBarColor=android.graphics.Color.TRANSPARENT
@@ -77,6 +92,9 @@ class MainActivity:CallHost(){
             CaraTheme{
                 val state by Calls.state.collectAsStateWithLifecycle()
                 val owner=LocalLifecycleOwner.current
+                val videoPip=state.active&&(state.remoteCamera||state.camera)
+                LaunchedEffect(videoPip){updatePip(videoPip)}
+                LaunchedEffect(state.active,pip.value){if(pip.value&&!state.active)finish()}
                 val scope=rememberCoroutineScope()
                 val account=remember{AccountState(applicationContext,scope)}
                 val dark=LocalPalette.current.dark
@@ -124,6 +142,7 @@ class MainActivity:CallHost(){
                     if(alertChange>0&&account.token.isNotEmpty()&&!state.active&&owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)&&!account.busy)
                         runCatching{account.refresh(account.token)}
                 }
+                var security by remember{mutableStateOf("")}
                 var settings by rememberSaveable{mutableStateOf(false)}
                 var microphoneTest by remember{mutableStateOf(false)}
                 var updating by rememberSaveable{mutableStateOf(false)}
@@ -172,7 +191,7 @@ class MainActivity:CallHost(){
                 }
                 LaunchedEffect(question){question?.let{Updates.question.value=null;runCatching{startActivity(it)}}}
                 LaunchedEffect(Unit){if(Updates.justUpdated(this@MainActivity))account.message="CaraTiempo is updated to ${BuildConfig.VERSION_NAME}."}
-                LaunchedEffect(ringing){if(ringing!=null){sheet=Sheet.NONE;removing=null;entry=null;clearing=false;microphoneTest=false}}
+                LaunchedEffect(ringing){if(ringing!=null){security="";sheet=Sheet.NONE;removing=null;entry=null;clearing=false;microphoneTest=false}}
                 LaunchedEffect(settings,account.token){
                     if(settings&&account.token.isNotEmpty()){while(account.busy)delay(100);account.loadDevices()}
                 }
@@ -194,6 +213,13 @@ class MainActivity:CallHost(){
                 }
                 Surface(modifier=Modifier.fillMaxSize(),color=LocalPalette.current.background){
                     when{
+                        pip.value->androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()){
+                            val remote=state.remote.takeIf{state.remoteCamera}
+                            val local=state.local.takeIf{state.camera}
+                            if(remote!=null)FullVideo(remote,mirror=false,fill=false)
+                            else if(local!=null)FullVideo(local,mirror=state.cameraFront,fill=false)
+                            else Text("CaraTiempo",color=Color.White)
+                        }
                         state.active->ActiveCall(state)
                         ringing!=null->IncomingScreen(ringing,answering!=null,onAccept={answer(ringing)},onDecline={decline(ringing)})
                         updating->{
@@ -209,11 +235,13 @@ class MainActivity:CallHost(){
                             var wifi by remember{mutableStateOf(Preferences.quality(this@MainActivity,true))}
                             var mobile by remember{mutableStateOf(Preferences.quality(this@MainActivity,false))}
                             var systemEcho by remember{mutableStateOf(Preferences.systemEcho(this@MainActivity))}
-                            SettingsScreen(account.username,account.devices,wifi,mobile,roomPassword.isNotEmpty(),account.busy,account.message,{account.message=""},{settings=false},
+                            SettingsScreen(account.username,account.alias,account.devices,wifi,mobile,roomPassword.isNotEmpty(),account.busy,account.message,{account.message=""},{settings=false},
                                 onSignOut={account.signOut()},onRemoveDevice={account.removeDevice(it)},
                                 onQuality={onWifi,q->Preferences.setQuality(this@MainActivity,onWifi,q);if(onWifi)wifi=q else mobile=q},
                                 onForgetRoom={SecretStore.clear(this@MainActivity);roomPassword=""},onMicTest={microphoneTest=true},systemEcho=systemEcho,onSystemEcho={Preferences.setSystemEcho(this@MainActivity,it);systemEcho=it},
-                                notifications={if(account.token.isNotEmpty()){SettingRow(androidx.compose.material.icons.Icons.Outlined.Notifications,"Call notifications",notificationStatus,true){
+                                notifications={if(account.token.isNotEmpty()){
+                                    SettingRow(androidx.compose.material.icons.Icons.Outlined.Lock,"Account and security","Display name, password and recovery code",true){TextAction("Manage",onClick={security="manage"})}
+                                    SettingRow(androidx.compose.material.icons.Icons.Outlined.Notifications,"Call notifications",notificationStatus,true){
                                     TextAction(if(testingNotifications)"Testing…" else if(registered)"Test" else "Enable",enabled=!testingNotifications,onClick={
                                         if(registered)scope.launch{
                                             val started=System.currentTimeMillis();testStarted=started;testingNotifications=true
@@ -240,7 +268,7 @@ class MainActivity:CallHost(){
                                 }
                                 }}){UpdateRow(update,BuildConfig.VERSION_NAME,openUpdate)}
                         }
-                        signedOut->SignInScreen(account.busy,notice,onSubmit={name,password,create->account.signIn(name,password,create){}},onModeChange=dismiss,onLink={sheet=Sheet.LINK},onSettings={settings=true})
+                        signedOut->SignInScreen(account.busy,notice,onSubmit={name,password,create->account.signIn(name,password,create){}},onModeChange=dismiss,onLink={sheet=Sheet.LINK},onSettings={settings=true},onRecover={security="reset"})
                         else->HomeTabs(recentsOpen,recents.missed,{recentsOpen=it}){if(recentsOpen){
                             BackHandler{recentsOpen=false}
                             RecentsScreen(recents,account.username,if(entry==null)notice else "",dismiss,account.people.filter{it.status=="accepted"}.map{it.id}.toSet(),!account.busy,
@@ -250,6 +278,10 @@ class MainActivity:CallHost(){
                             onRespond={person,accept->account.respond(person,accept)},onOpen={selected=it;sheet=Sheet.CONTACT})}
                     }
                 }
+                if(security.isNotEmpty()&&!state.active&&ringing==null)SecurityDialog(account.token,account.alias,security=="reset",onClose={security=""},onSaved={
+                    if(account.token.isNotEmpty())scope.launch{runCatching{account.refresh(account.token)}}
+                    account.message=it
+                })
                 if(sheet!=Sheet.NONE)ModalBottomSheet(onDismissRequest={sheet=Sheet.NONE},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),dragHandle=null,
                     shape=RoundedCornerShape(topStart=36.dp,topEnd=36.dp),containerColor=if(dark)Color(0xFF162136) else Color.White,contentColor=LocalPalette.current.ink){
                     if(sheet==Sheet.LINK)LinkSheet(roomPassword,{sheet=Sheet.NONE}){password,video,keep->
@@ -273,7 +305,7 @@ class MainActivity:CallHost(){
                     confirmButton={TextAction("Clear",LocalPalette.current.danger){clearing=false;recents.clear()}},
                     dismissButton={TextAction("Cancel"){clearing=false}})
                 removing?.let{person->
-                    AlertDialog(onDismissRequest={removing=null},title={Text("Remove ${displayName(person.username)}?")},text={Text("You won't be able to call each other until one of you sends a new request.")},
+                    AlertDialog(onDismissRequest={removing=null},title={Text("Remove ${person.label}?")},text={Text("You won't be able to call each other until one of you sends a new request.")},
                         confirmButton={TextAction("Remove",LocalPalette.current.danger){removing=null;account.respond(person,false)}},
                         dismissButton={TextAction("Cancel"){removing=null}})
                 }
