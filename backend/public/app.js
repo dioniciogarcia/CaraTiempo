@@ -1,6 +1,6 @@
 import {createAccountCallLifecycle} from './account-call.js?v=51';
 import {RawAudio} from './pcm.js?v=91';
-import {attachRemoteTrack,remotePlayout,configureReceiverBuffer,estimateSync} from './av-sync.js?v=91';
+import {attachRemoteTrack,remotePlayout,configureReceiverBuffer,SyncTracker,syncVideoProfile} from './av-sync.js?v=92';
 import {VIDEO_PROFILES,opusSDP,preferCodec,capSender,cameraConstraints,bitrateDelta,tuneCamera,speakerMicId} from './media.js?v=31';
 import {outputOptions,setOutput} from './output.js';
 const $=id=>document.getElementById(id);
@@ -43,14 +43,25 @@ if(accountCall){
  strings.en.connectingMsg='Connecting…';strings.es.connectingMsg='Conectando…';
  strings.en.idleMsg=strings.en[callContext?.video?'videoCall':'voiceCall'];strings.es.idleMsg=strings.es[callContext?.video?'videoCall':'voiceCall'];
 }
-Object.assign(strings.en,{opusVideo:'Opus · synchronized video audio',pcmPreferred:'Uncompressed PCM (voice only)',pcmHint:'PCM is available for voice-only calls when both devices support it. Video uses Opus.',avSync:'A/V sync estimate',audioAhead:'Audio ahead',videoAhead:'Video ahead',inSync:'Near sync',syncUnsupported:'Not reported'});
-Object.assign(strings.es,{opusVideo:'Opus · audio sincronizado con video',pcmPreferred:'PCM sin comprimir (solo voz)',pcmHint:'PCM está disponible para llamadas de voz cuando ambos dispositivos lo admiten. El video usa Opus.',avSync:'Estimación de sincronía A/V',audioAhead:'Audio adelantado',videoAhead:'Video adelantado',inSync:'Casi sincronizado',syncUnsupported:'No disponible'});
+Object.assign(strings.en,{opusVideo:'Opus · synchronized video audio',pcmPreferred:'Uncompressed PCM (voice only)',pcmHint:'PCM is available for voice-only calls when both devices support it. Video uses Opus.',avSync:'A/V sync estimate',audioAhead:'Audio ahead',videoAhead:'Video ahead',inSync:'Near sync',syncUnsupported:'Waiting for reliable timing',syncProfile:'iPhone compatibility · up to 1080p/30',syncReduced:'Video reduced for stability · up to 720p/30'});
+Object.assign(strings.es,{opusVideo:'Opus · audio sincronizado con video',pcmPreferred:'PCM sin comprimir (solo voz)',pcmHint:'PCM está disponible para llamadas de voz cuando ambos dispositivos lo admiten. El video usa Opus.',avSync:'Estimación de sincronía A/V',audioAhead:'Audio adelantado',videoAhead:'Video adelantado',inSync:'Casi sincronizado',syncUnsupported:'Esperando una medición fiable',syncProfile:'Compatibilidad con iPhone · hasta 1080p/30',syncReduced:'Video reducido para mayor estabilidad · hasta 720p/30'});
 const t=k=>strings[lang][k]||k;
 let state='idle',message='idleMsg',route='unknownRoute',grade='',wakeMsg='',relayAvailable=false;
 let active=false,joining=false,ws=null,pc=null,stream=null,pair=null,servers=[],config=null,pass='',muted=false,started=0,connected=false;
 let restartPending=false;
 let raw=null,audioMode='opus',opusRemote=null,pcmRemote=null,videoLocked=false,videoTrack=null,remoteVideoTrack=null,receivedVideoTrack=null,remoteCameraOn=null,videoTransceiver=null,videoBusy=false,videoNote='',previewHidden=false,facing='user',mediaEpoch=0;
 let lastMedia={},rawLast=null,cameraUsed=false;
+const iosVideo=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(/Macintosh/i.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+const syncTracker=new SyncTracker();
+let peerSyncSafe=false,videoReduced=false,pressureSamples=0;
+function selectedVideoProfile(){return syncVideoProfile(VIDEO_PROFILES[config?.videoProfile]||VIDEO_PROFILES['1080p60'],iosVideo||peerSyncSafe,videoReduced)}
+async function applySyncProfile(){
+ const track=videoTrack;if(!track)return;
+ const profile=selectedVideoProfile();
+ try{await track.applyConstraints(cameraConstraints(profile,facing))}catch{}
+ if(track===videoTrack){await configureVideoSender();renderMedia()}
+}
+
 let retryTimer,dropTimer,joinTimer,pingAt=0,lastPong=0,attempt=0,restarts=0,queued=[],chain=Promise.resolve(),wakeLock=null,wakeBusy=false,statsBusy=false;
 let measures={min:Infinity,max:0,sum:0,n:0},lastIn=null;
 const configIds=['mode','preset','device','echo','noise','gain','wake','engine','depth','channels','buffer','opusBuffer','videoProfile','videoCodec','videoPriority'];
@@ -92,7 +103,7 @@ function renderMedia(){
  $('videoPlaceholder').hidden=!!remoteVideoTrack&&!remoteVideoTrack.muted&&remoteVideoTrack.readyState==='live';
  $('videoStats').hidden=!videoTrack&&!remoteVideoTrack;
  // A slightly smaller picture is a detail, not something to interrupt a call with.
- $('videoNote').textContent=videoNote&&videoNote!=='videoLimited'?t(videoNote):'';$('videoDetail').textContent=videoNote==='videoLimited'?t(videoNote):'';
+ $('videoNote').textContent=videoNote&&videoNote!=='videoLimited'?t(videoNote):'';$('videoDetail').textContent=[videoNote==='videoLimited'?t(videoNote):'',videoTrack&&(iosVideo||peerSyncSafe)?t(videoReduced?'syncReduced':'syncProfile'):''].filter(Boolean).join(' · ');
  syncView();
 }
 // Tells the stylesheet what is on screen. Display only: nothing here affects the call.
@@ -202,7 +213,7 @@ window.addEventListener('pageshow',e=>{if(e.persisted&&accountCall)checkAccountR
 window.addEventListener('online',()=>{if(active&&(!ws||ws.readyState===3))scheduleRetry(0)});
 function send(m){if(ws?.readyState===1)ws.send(JSON.stringify(m))}
 function videoSender(){return videoTransceiver?.sender}
-function sendCamera(on){if(pair)send({type:'media',pair,camera:!!on})}
+function sendCamera(on){if(pair)send({type:'media',pair,camera:!!on,syncSafe:iosVideo})}
 function stopCamera(){
  mediaEpoch++;videoBusy=false;
  const track=videoTrack;videoTrack=null;track?.stop();
@@ -213,8 +224,8 @@ function stopCamera(){
 }
 async function configureVideoSender(){
  const sender=videoSender();if(!sender||!videoTrack||!config)return;
- const profile=VIDEO_PROFILES[config.videoProfile]||VIDEO_PROFILES['1080p60'];
- await capSender(sender,profile.bitrate,profile.fps,config.videoPriority);
+ const profile=selectedVideoProfile();
+ await capSender(sender,profile.bitrate,profile.fps,(iosVideo||peerSyncSafe)?'balanced':config.videoPriority);
 }
 async function openCamera(flip=false){
  if(videoBusy||!active)return;
@@ -226,7 +237,7 @@ async function openCamera(flip=false){
   const old=videoTrack;videoTrack=null;old?.stop();sendCamera(false);$('localVideo').srcObject=null;
   try{await videoSender()?.replaceTrack(null)}catch{}
  }
- const profile=VIDEO_PROFILES[config.videoProfile]||VIDEO_PROFILES['1080p60'];
+ const profile=selectedVideoProfile();
  let capture,track;
  try{
   capture=await navigator.mediaDevices.getUserMedia({audio:false,video:cameraConstraints(profile,facing)});
@@ -248,7 +259,7 @@ async function openCamera(flip=false){
 $('camera').onclick=()=>{cameraUsed=true;openCamera()};$('cameraPrompt').onclick=()=>$('camera').click();$('flip').onclick=()=>openCamera(true);
 $('preview').onclick=()=>{previewHidden=!previewHidden;renderMedia()};
 $('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else if($('remoteVideo').webkitEnterFullscreen&&remoteVideoTrack)$('remoteVideo').webkitEnterFullscreen();else throw Error()}catch{videoNote='fullscreenUnavailable';renderMedia()}};
-function resetStats(){measures={min:Infinity,max:0,sum:0,n:0};lastIn=null;lastMedia={};rawLast=null;for(const id of ['rtt','jitter','loss','min','avg','max','audioBuffer','audioRateActual','videoTx','videoRx','bufferTargetActual','pcmHealthActual','cameraActual','qualityReason','encoderActual','availableRateActual','avSyncActual'])$(id).textContent='—';route='unknownRoute';grade='';$('remoteLevel').style.width='0%';$('localLevel').style.width='0%';$('orb').classList.remove('speaking')}
+function resetStats(){syncTracker.reset();pressureSamples=0;measures={min:Infinity,max:0,sum:0,n:0};lastIn=null;lastMedia={};rawLast=null;for(const id of ['rtt','jitter','loss','min','avg','max','audioBuffer','audioRateActual','videoTx','videoRx','bufferTargetActual','pcmHealthActual','cameraActual','qualityReason','encoderActual','availableRateActual','avSyncActual'])$(id).textContent='—';route='unknownRoute';grade='';$('remoteLevel').style.width='0%';$('localLevel').style.width='0%';$('orb').classList.remove('speaking')}
 function closePeer(){raw?.resetPair();audioMode=videoLocked?'opusVideo':'opus';opusRemote=null;pcmRemote=null;remoteVideoTrack=null;receivedVideoTrack=null;remoteCameraOn=null;videoTransceiver=null;$('remoteVideo').srcObject=null;renderMedia();restartPending=false;clearTimeout(dropTimer);const p=pc;pc=null;pair=null;queued=[];connected=false;if(p){p.onconnectionstatechange=null;p.oniceconnectionstatechange=null;p.close()}$('remote').srcObject=null;$('enableAudio').hidden=true;resetStats()}
 // Contact calls are one-shot rooms, unlike the reusable password room.
 async function checkAccountRoom(){
@@ -261,7 +272,7 @@ function leave(msg='left',navigate=true){
   callLifecycle.finishWithoutSocket();
  }
  active=false;joining=false;resetOnJoin=false;clearTimeout(retryTimer);clearTimeout(joinTimer);clearTimeout(dropTimer);const socket=ws;if(socket?.readyState===1)try{socket.send(JSON.stringify({type:'leave'}))}catch{}ws=null;socket?.close();
- stopCamera();raw?.close();raw=null;videoLocked=false;closePeer();videoNote='';renderMedia();stream?.getTracks().forEach(track=>track.stop());stream=null;pass='';started=0;attempt=0;restarts=0;muted=false;
+ stopCamera();raw?.close();raw=null;videoLocked=false;peerSyncSafe=false;videoReduced=false;closePeer();videoNote='';renderMedia();stream?.getTracks().forEach(track=>track.stop());stream=null;pass='';started=0;attempt=0;restarts=0;muted=false;
  $('duration').textContent='00:00';$('setup').hidden=false;$('call').hidden=true;$('join').disabled=false;$('config').disabled=false;
  updateWake();setState('idle',msg);
  if(navigate&&accountCall)callLifecycle.returnToContacts(msg);
@@ -330,7 +341,9 @@ async function handle(m){
  if(m.type==='left'&&pair===m.pair){stopCamera();closePeer();started=0;$('duration').textContent='00:00';setState('waiting','waitingMsg');return}
  const p=pc;if(!p||pair!==m.pair)return;
  if(m.type==='media'&&typeof m.camera==='boolean'){
+  if(remoteCameraOn!==m.camera)syncTracker.reset();
   remoteCameraOn=m.camera;
+  if(m.syncSafe===true&&!peerSyncSafe){peerSyncSafe=true;void applySyncProfile()}
   if(!m.camera){remoteVideoTrack=null}
   else{lockVideoAudio();if(receivedVideoTrack&&!receivedVideoTrack.muted)remoteVideoTrack=receivedVideoTrack}
   syncRemotePlayout();renderMedia();return
@@ -455,7 +468,7 @@ setInterval(async()=>{
   $('bufferTargetActual').textContent=ms(targetAvg)+' / '+ms(minAvg);$('pcmHealthActual').textContent=raw?.stats?raw.stats.starved+' / '+raw.stats.late:'—';
   $('audioRateActual').textContent=mediaRate('audio',inbound,inbound?.bytesReceived,r);
  }
- const delta=remoteVideoTrack&&audioMode!=='pcm'?estimateSync(inbound,videoIn):null;
+ const delta=remoteVideoTrack&&audioMode!=='pcm'?syncTracker.sample(inbound,videoIn):(syncTracker.reset(),null);
  $('avSyncActual').textContent=delta===null?t('syncUnsupported'):Math.abs(delta)<30?t('inSync')+' · '+Math.abs(delta)+' ms':t(delta>0?'audioAhead':'videoAhead')+' '+Math.abs(delta)+' ms';
  $('videoTx').textContent=describeVideo('tx',videoOut,videoOut?.bytesSent,r);
  $('videoRx').textContent=describeVideo('rx',videoIn,videoIn?.bytesReceived,r);
@@ -466,6 +479,12 @@ setInterval(async()=>{
  let perFrame=encFrames>0?encTime/encFrames:NaN;
  if(priorEnc&&priorEnc.id===videoOut?.id&&encFrames>priorEnc.frames)perFrame=(encTime-priorEnc.time)/(encFrames-priorEnc.frames);
  lastMedia.enc={id:videoOut?.id,time:encTime,frames:encFrames};
+ if(videoTrack&&videoOut&&!videoReduced&&(iosVideo||peerSyncSafe)){
+  const slow=videoOut.qualityLimitationReason==='cpu'||videoOut.qualityLimitationReason==='bandwidth'||(Number.isFinite(perFrame)&&perFrame>0.030);
+  pressureSamples=slow?pressureSamples+1:0;
+  if(pressureSamples>=3){videoReduced=true;void applySyncProfile()}
+ }
+
  $('encoderActual').textContent=videoOut?[videoOut.encoderImplementation,Number.isFinite(perFrame)?ms(perFrame)+'/frame':null].filter(Boolean).join(' · ')||'—':'—';
  $('availableRateActual').textContent=Number.isFinite(selected?.availableOutgoingBitrate)?(selected.availableOutgoingBitrate/1000000).toFixed(1)+' Mbps':'—';
  if(Number.isFinite(rtt)){measures.n++;measures.sum+=rtt;measures.min=Math.min(measures.min,rtt);measures.max=Math.max(measures.max,rtt);$('min').textContent=ms(measures.min);$('max').textContent=ms(measures.max);$('avg').textContent=ms(measures.sum/measures.n)}

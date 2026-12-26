@@ -17,8 +17,8 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const base='http://127.0.0.1:'+server.address().port;
 const sockets=new Set(),room=new Room({getWebSockets:()=>[...sockets]},{ROOM_PASSWORD:'test-only'});
 const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),headless:true,args:['--no-sandbox','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required']});
-async function page(){
- const context=await browser.newContext({permissions:['microphone','camera'],locale:'en-US',viewport:{width:390,height:844}});
+async function page(ios=false){
+ const context=await browser.newContext({permissions:['microphone','camera'],locale:'en-US',viewport:{width:390,height:844},...(ios?{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1'}:{})});
  const p=await context.newPage();p.on('pageerror',e=>console.error('PAGE ERROR',e));
  await p.routeWebSocket('**/socket',route=>{
   let a={state:'new',ip:'127.0.0.1'};
@@ -33,7 +33,7 @@ async function join(p,password='test-only'){
 }
 async function state(p,s){await p.waitForFunction(v=>document.querySelector('#dot').dataset.state===v,s,{timeout:25000})}
 try{
- const p1=await page(),p2=await page();
+ const p1=await page(),p2=await page(true);
  await join(p1);await state(p1,'waiting');await join(p2);await Promise.all([state(p1,'connected'),state(p2,'connected')]);
  await p1.waitForFunction(()=>document.querySelector('#rtt').textContent!=='—');
  await p1.waitForFunction(()=>document.querySelector('#engineBadge').textContent==='PCM active',{},{timeout:15000});
@@ -43,7 +43,8 @@ try{
  await p2.waitForFunction(()=>document.querySelector('#remoteVideo').videoWidth>0,{},{timeout:15000});
  await Promise.all([p1,p2].map(p=>p.waitForFunction(()=>document.querySelector('#engineBadge').textContent==='Opus',{},{timeout:15000})));
  await p2.waitForFunction(()=>{const v=document.querySelector('#remoteVideo'),a=document.querySelector('#remote');return v.srcObject?.getAudioTracks().length===1&&v.srcObject?.getVideoTracks().length===1&&!v.muted&&a.srcObject===null},{},{timeout:15000});
- console.log('PCM-to-video switch: one unmuted A/V stream and Opus on both endpoints.');
+ await p1.waitForFunction(()=>{const settings=document.querySelector('#localVideo').srcObject?.getVideoTracks()[0]?.getSettings();return settings?.frameRate>0&&settings.frameRate<=30},{},{timeout:15000});
+ console.log('PCM-to-video switch: one unmuted A/V stream, Opus and iPhone-compatible capture ceiling.');
  await p1.locator('#camera').evaluate(el=>el.click());
  await p2.waitForFunction(()=>document.body.dataset.remote==='false'&&document.querySelector('#remote').srcObject?.getAudioTracks().length===1&&document.querySelector('#remoteVideo').srcObject===null,{},{timeout:15000});
  assert.equal(await p2.locator('#engineBadge').textContent(),'Opus');

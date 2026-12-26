@@ -1,4 +1,8 @@
-# CaraTiempo backend + browser v0.5.2
+# CaraTiempo backend + browser v0.5.3
+
+0.5.3: iPhone/iPad browser video uses a 1080p/30 FPS/8 Mbps ceiling, preserving lower selected quality. On sustained encoder/congestion pressure, it can drop to 720p/30 FPS/4 Mbps. The Android 0.3.4 peer recognizes the browser compatibility hint. Opus remains mandatory during video, and RTP sync estimates require fresh audio/video counters and three consistent samples. No claim of measured physical A/V sync.
+
+## v0.5.2
 
 Account sign-out: the mobile Contacts header and Settings provide Sign out; desktop Settings retains Sign out. The local browser session and notification preference are removed immediately, and the old server session is revoked when reachable. If revocation fails, the browser tells the user. Existing accounts, passwords, contacts, Worker name and secrets are unchanged. No password recovery is enabled by this update.
 

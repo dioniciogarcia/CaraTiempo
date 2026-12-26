@@ -32,7 +32,7 @@ internal object CallNetwork {
 
     fun request(context:Context,onReady:(Boolean)->Unit){
         release()
-        val cm=context.applicationContext.getSystemService(ConnectivityManager::class.java)
+        val cm=runCatching{context.applicationContext.getSystemService(ConnectivityManager::class.java)}.getOrNull()
         if(cm==null){onReady(false);return}
         manager=cm
         completion=onReady
@@ -43,12 +43,12 @@ internal object CallNetwork {
                     !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))return
                 if(!runCatching{cm.bindProcessToNetwork(network)}.getOrDefault(false))return
                 bound=network
-                AccountApi.resetConnections()
+                runCatching{AccountApi.resetConnections()}
                 timer?.let{handler.removeCallbacks(it)};timer=null
                 status.value="Watch Wi-Fi"
                 // A ready but backgrounded preparation must not hold the radio indefinitely.
                 timer=Runnable{if(callback===this&&!serviceOwned)fail()}
-                handler.postDelayed(timer!!,12000L)
+                timer?.let{handler.postDelayed(it,20000L)}
                 completion?.invoke(true)
             }
             override fun onLost(network:Network){
@@ -65,14 +65,14 @@ internal object CallNetwork {
             }
         }
         callback=cb
-        val request=NetworkRequest.Builder()
-            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .build()
         try{
+            val request=NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
             cm.requestNetwork(request,cb,handler)
             timer=Runnable{if(callback===cb&&bound==null)fail()}
-            handler.postDelayed(timer!!,12000L)
+            timer?.let{handler.postDelayed(it,12000L)}
         }catch(_:Exception){fail()}
     }
 
@@ -90,7 +90,7 @@ internal object CallNetwork {
         callback=null
         if(bound!=null){
             runCatching{cm?.bindProcessToNetwork(null)}
-            AccountApi.resetConnections()
+            runCatching{AccountApi.resetConnections()}
         }
         bound=null
         if(cb!=null)runCatching{cm?.unregisterNetworkCallback(cb)}

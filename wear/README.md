@@ -1,4 +1,8 @@
-# CaraTiempo Wear — 0.2.1 preview
+# CaraTiempo Wear — 0.2.2 preview
+
+0.2.2: Wi-Fi preparation and microphone service startup are separate. After validated Wi-Fi becomes ready, tap Continue. Returning from watch settings offers Retry Wi-Fi. Network preparation now records a local diagnostic stage before the microphone service starts. Physical Watch7 crash verification is still needed.
+
+## 0.2.1
 
 New in 0.2.1: before an outgoing call or joining an incoming call, the watch requests a validated Wi-Fi network for up to 12 seconds. If unavailable, open watch Wi-Fi settings, retry, or explicitly use the system/phone connection. A Wi-Fi lease is released on cancel or service teardown; idle polling does not request Wi-Fi. The in-call label reports app process binding, not a verified WebRTC media route. Network loss falls back to system routing; existing media may still disconnect. Bluetooth headset routing is unchanged.
 

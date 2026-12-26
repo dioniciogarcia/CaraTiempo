@@ -37,25 +37,36 @@ class MainActivity:ComponentActivity(){
     private fun prepare(dial:Dial){
         networkDial=dial
         wifiPhase=WifiPhase.Connecting
-        CallNetwork.request(this){ok->
-            if(networkDial!=dial)return@request
-            wifiPhase=if(ok)WifiPhase.Ready else WifiPhase.Unavailable
-            if(ok&&lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)&&!resting)launch(dial)
+        CallDiagnostics.begin(this,"Requesting watch Wi-Fi")
+        // Never start a microphone foreground service inside a network callback.
+        // A visible Continue tap is the handoff from network preparation to the service.
+        try{
+            CallNetwork.request(this){ok->
+                if(networkDial!=dial)return@request
+                wifiPhase=if(ok)WifiPhase.Ready else WifiPhase.Unavailable
+                CallDiagnostics.stage(this,if(ok)"Watch Wi-Fi ready" else "Wi-Fi unavailable; awaiting choice")
+            }
+        }catch(e:Exception){
+            CallNetwork.release()
+            wifiPhase=WifiPhase.Unavailable
+            CallDiagnostics.finish(this,"Wi-Fi request failed: "+e.javaClass.simpleName)
         }
     }
     private fun cancelNetwork(){
         networkDial=null
         returningFromSettings=false
         CallNetwork.release()
+        CallDiagnostics.finish(this)
     }
     private fun wifiSettings(){
         CallNetwork.release()
         wifiPhase=WifiPhase.Unavailable
         returningFromSettings=true
+        CallDiagnostics.stage(this,"Opening watch Wi-Fi settings")
         try{
-            startActivity(Intent("com.google.android.clockwork.settings.connectivity.wifi.ADD_NETWORK_SETTINGS"))
+            startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
         }catch(_:Exception){
-            try{startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))}
+            try{startActivity(Intent("com.google.android.clockwork.settings.connectivity.wifi.ADD_NETWORK_SETTINGS"))}
             catch(_:Exception){returningFromSettings=false;error="Open Wi-Fi in watch settings, then retry."}
         }
     }
@@ -63,7 +74,8 @@ class MainActivity:ComponentActivity(){
         super.onResume()
         if(returningFromSettings){
             returningFromSettings=false
-            networkDial?.let{prepare(it)}
+            wifiPhase=WifiPhase.Unavailable
+            CallDiagnostics.stage(this,"Returned from Wi-Fi settings; awaiting retry")
         }
     }
     override fun onStop(){
@@ -85,11 +97,12 @@ class MainActivity:ComponentActivity(){
     }
     private fun launch(dial:Dial){
         if(networkDial!=dial||!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))return
+        CallDiagnostics.stage(this,"Starting call after network choice")
         networkDial=null
         CallNetwork.claimForService()
         try{
             startForegroundService(Intent(this,CallService::class.java).putExtra("token",dial.token).putExtra("name",dial.name).putExtra("contact",dial.contact).putExtra("room",dial.room))
-        }catch(_:Exception){CallNetwork.release();error="Open CaraTiempo and try again."}
+        }catch(e:Exception){CallNetwork.release();CallDiagnostics.finish(this,"Microphone service start failed: "+e.javaClass.simpleName);error="Open CaraTiempo and try again."}
     }
     private fun dial(dial:Dial){
         if(Calls.state.value.active||CallNetwork.serviceOwned||pending!=null||networkDial!=null)return

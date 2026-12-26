@@ -41,6 +41,11 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
     private var room=""
     private var contactName="Private Room"
     private var quality=Preferences.quality(context,Preferences.wifi(context))
+    private var peerSyncSafe=false
+    private val syncTracker=AvSyncTracker()
+    private fun cameraFps()=if(peerSyncSafe)minOf(quality.fps,30) else quality.fps
+    private fun cameraRate()=if(peerSyncSafe)minOf(quality.videoRate,8_000_000) else quality.videoRate
+    private fun cameraLabel()=if(peerSyncSafe&&quality.fps>30) "1080p · 30 FPS · iPhone compatibility" else quality.label
     private var reconnects=0
     private var requestInvite=true
     private var lastPong=0L
@@ -56,8 +61,8 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
             val current=Preferences.quality(context,Preferences.wifi(context))
             if(current!=quality){
                 quality=current
-                Calls.update{it.copy(quality=quality.label)}
-                runCatching{capturer?.changeCaptureFormat(quality.width,quality.height,quality.fps)}
+                Calls.update{it.copy(quality=cameraLabel())}
+                runCatching{capturer?.changeCaptureFormat(quality.width,quality.height,cameraFps())}
                 cap()
             }
             refreshRoutes()
@@ -75,8 +80,9 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
                 val w=video?.members?.get("frameWidth");val h=video?.members?.get("frameHeight")
                 val audioIn=all.firstOrNull{it.type=="inbound-rtp"&&(it.members["kind"]=="audio"||it.members["mediaType"]=="audio")}
                 val videoIn=all.firstOrNull{it.type=="inbound-rtp"&&(it.members["kind"]=="video"||it.members["mediaType"]=="video")}
-                val sync=avSyncEstimate(audioIn?.members?.get("estimatedPlayoutTimestamp"),videoIn?.members?.get("estimatedPlayoutTimestamp"))
-                main.post{if(!stopped&&epoch==statsEpoch)Calls.update{it.copy(metrics=if(rtt==null) "" else "$path · RTT ${(rtt*1000).toInt()} ms"+if(fps!=null&&w!=null&&h!=null)" · ${w}×${h} · $fps FPS" else "",avSync=if(it.remoteCamera)avSyncLabel(sync) else "")}}
+                main.post{if(!stopped&&epoch==statsEpoch){
+                    val sync=if(Calls.state.value.remoteCamera)syncTracker.sample(audioIn?.id,videoIn?.id,audioIn?.members,videoIn?.members) else {syncTracker.reset();null}
+                    Calls.update{it.copy(metrics=if(rtt==null) "" else "$path · RTT ${(rtt*1000).toInt()} ms"+if(fps!=null&&w!=null&&h!=null)" · ${w}×${h} · $fps FPS" else "",avSync=if(it.remoteCamera)avSyncLabel(sync) else "")}}}
             }
             main.postDelayed(this,2000)
         }
@@ -97,7 +103,7 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
         audio.mode=AudioManager.MODE_IN_COMMUNICATION
         val headset=available().firstOrNull{it.type in listOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO,AudioDeviceInfo.TYPE_BLE_HEADSET,AudioDeviceInfo.TYPE_WIRED_HEADSET,AudioDeviceInfo.TYPE_USB_HEADSET)}
         if(headset!=null)route(headset.id) else available().firstOrNull{it.type==AudioDeviceInfo.TYPE_BUILTIN_SPEAKER}?.let{route(it.id)}
-        Calls.update{it.copy(active=true,status="Opening private room…",quality=quality.label,contact=Contact(room.ifEmpty{"private"},contactName))}
+        Calls.update{it.copy(active=true,status="Opening private room…",quality=cameraLabel(),contact=Contact(room.ifEmpty{"private"},contactName))}
         if(video)toggleCamera()
         connect()
         main.post(tick)
@@ -185,7 +191,16 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
                 },SessionDescription(if(offer)SessionDescription.Type.OFFER else SessionDescription.Type.ANSWER,desc.getString("sdp")))
             }
             "ice"->{if(m.optString("pair")==pair){val c=m.getJSONObject("candidate");val ice=IceCandidate(c.optString("sdpMid"),c.optInt("sdpMLineIndex"),c.getString("candidate"));if(remoteSet)pc?.addIceCandidate(ice)else queued.add(ice)}}
-            "media"->if(m.optString("pair")==pair)Calls.update{it.copy(remoteCamera=m.optBoolean("camera"))}
+            "media"->if(m.optString("pair")==pair){
+                val camera=m.optBoolean("camera")
+                if(Calls.state.value.remoteCamera!=camera)syncTracker.reset()
+                if(m.optBoolean("syncSafe")&&!peerSyncSafe){
+                    peerSyncSafe=true
+                    runCatching{capturer?.changeCaptureFormat(quality.width,quality.height,cameraFps())}
+                    cap()
+                }
+                Calls.update{it.copy(remoteCamera=camera,quality=cameraLabel())}
+            }
         }
     }
     private fun makePeer(m:JSONObject){
@@ -266,7 +281,7 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
     }
     private fun cap(){
         runCatching{audioSender?.let{s->val p=s.parameters;p.encodings.forEach{it.maxBitrateBps=quality.audioRate};s.setParameters(p)}}
-        runCatching{videoSender?.let{s->val p=s.parameters;p.encodings.forEach{it.maxBitrateBps=quality.videoRate;it.maxFramerate=quality.fps};s.setParameters(p)}}
+        runCatching{videoSender?.let{s->val p=s.parameters;p.encodings.forEach{it.maxBitrateBps=cameraRate();it.maxFramerate=cameraFps()};s.setParameters(p)}}
     }
     fun toggleCamera(){
         if(videoTrack!=null){stopCamera();send("media","pair" to pair,"camera" to false);return}
@@ -277,7 +292,7 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
             helper=SurfaceTextureHelper.create("CaraTiempoCamera",egl.eglBaseContext)
             videoSource=factory.createVideoSource(false)
             capturer!!.initialize(helper,context,videoSource!!.capturerObserver)
-            capturer!!.startCapture(quality.width,quality.height,quality.fps)
+            capturer!!.startCapture(quality.width,quality.height,cameraFps())
             videoTrack=factory.createVideoTrack("camera",videoSource!!)
             videoSender?.setTrack(videoTrack,false);cap()
             Calls.update{it.copy(camera=true,local=videoTrack,cameraFront=cameras.isFrontFacing(device),switchingCamera=false)}
@@ -308,7 +323,7 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
         videoTrack?.dispose();videoTrack=null;videoSource?.dispose();videoSource=null;helper?.dispose();helper=null
     }
     private fun closePeer(){
-        epoch++;Calls.update{it.copy(remote=null,remoteCamera=false,connected=false,metrics="",avSync="")}
+        epoch++;syncTracker.reset();Calls.update{it.copy(remote=null,remoteCamera=false,connected=false,metrics="",avSync="")}
         pc?.close();pc?.dispose();pc=null;pair=null;videoSender=null;audioSender=null;remoteSet=false;queued.clear()
     }
     private fun fail(message:String){stop(message);ended()}

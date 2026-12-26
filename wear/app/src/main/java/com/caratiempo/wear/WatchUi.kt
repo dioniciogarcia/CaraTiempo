@@ -187,11 +187,11 @@ internal fun shortTime(context:android.content.Context)=android.text.format.Date
         item{Label("Watch Wi-Fi",17.sp,FontWeight.Bold,modifier=Modifier.semantics{heading()})}
         when(phase){
             WifiPhase.Connecting->{
-                item{CircularProgressIndicator(Modifier.size(26.dp),color=Sky,strokeWidth=3.dp)}
-                item{Label("Connecting to Wi-Fi…",14.sp,color=Quiet,lines=3)}
+                item{Label("Connecting to Wi-Fi…",15.sp,color=Sky,lines=3)}
             }
             WifiPhase.Ready->{
                 item{Label("Wi-Fi is ready.",14.sp,color=Sky,lines=2)}
+                item{Label("Tap Continue to start the call.",13.sp,color=Quiet,lines=3)}
                 item{Pill("Continue",onClick=onContinue)}
             }
             WifiPhase.Unavailable->{
@@ -200,7 +200,7 @@ internal fun shortTime(context:android.content.Context)=android.text.format.Date
                 item{Pill("Retry Wi-Fi",RowBlue,onClick=onRetry)}
             }
         }
-        if(phase!=WifiPhase.Ready)item{Pill("Use phone",RowBlue,onClick=onPhone)}
+        item{Pill("Use phone",RowBlue,onClick=onPhone)}
         item{Pill("Cancel",RowBlue,onClick=onCancel)}
     }
 }

@@ -8,9 +8,9 @@ import android.util.Log
 /** Only local, non-secret lifecycle markers; never stores call IDs, tokens or audio. */
 internal object CallDiagnostics {
     private fun prefs(c:Context)=c.getSharedPreferences("call_diagnostics",Context.MODE_PRIVATE)
-    fun begin(c:Context){
+    fun begin(c:Context,stage:String="Opening microphone service"){
         prefs(c).edit().putBoolean("active",true).putLong("started",System.currentTimeMillis())
-            .putString("stage","Opening microphone service").remove("report").commit()
+            .putString("stage",stage).remove("report").commit()
     }
     fun stage(c:Context,name:String){Log.i("CaraTiempoWear",name);if(prefs(c).getBoolean("active",false))prefs(c).edit().putString("stage",name).commit()}
     fun finish(c:Context,error:String?=null){
