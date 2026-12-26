@@ -6,7 +6,7 @@ const enc=new TextEncoder(),dec=new TextDecoder();
 const key=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
 const pk=Buffer.from(await crypto.subtle.exportKey('pkcs8',key.privateKey)).toString('base64');
 const secret=JSON.stringify({project_id:'caratiempo-test',client_email:'test@example.invalid',private_key:'-----BEGIN PRIVATE KEY-----\n'+pk+'\n-----END PRIVATE KEY-----\n'});
-let auth=0;let delivered=[];let invalid=false;
+let auth=0;let delivered=[];let invalid=false;let failure=null;
 globalThis.fetch=async(url,opt)=>{
  if(url==='https://oauth2.googleapis.com/token'){
   auth++;
@@ -19,9 +19,11 @@ globalThis.fetch=async(url,opt)=>{
  assert.equal(url,'https://fcm.googleapis.com/v1/projects/caratiempo-test/messages:send');
  assert.equal(opt.headers.Authorization,'Bearer fake-access');
  delivered.push(JSON.parse(opt.body).message);
+ if(failure)return Response.json({error:{details:failure.details||[]}},{status:failure.status});
  return invalid?Response.json({error:{details:[{errorCode:'UNREGISTERED'}]}},{status:404}):Response.json({name:'test'});
 };
 const t='valid_fcm_token_test_only_1234567';
+assert.equal(await new Fcm('not-json').send({token:t,hash:'binding'},{type:'test'}),'config');
 assert.equal(validFcmToken(t),true);assert.equal(validFcmToken('https://bad.test/'),false);
 const fcm=new Fcm(secret);
 await Promise.all([fcm.send({token:t,hash:'binding'},{type:'call',video:true}),fcm.send({token:t,hash:'binding'},{type:'cancel'})]);
@@ -37,6 +39,17 @@ const a=await login('alpha'),b=await login('bravo'),web=await login('charlie','w
 assert.equal((await req('fcm/subscribe',{token:t})).status,401);
 assert.equal((await req('fcm/subscribe',{token:t},web.token)).status,400);
 assert.equal((await req('fcm/subscribe',{token:t},b.token)).status,200);
+assert.equal((await req('fcm/test',{},a.token)).status,409);
+assert.equal((await req('fcm/test',{},web.token)).status,403);
+assert.equal((await req('fcm/test',{},b.token)).accepted,true);
+assert.equal(delivered.at(-1).data.type,'test');
+failure={status:403,details:[{reason:'SERVICE_DISABLED'}]};
+assert.match((await req('fcm/test',{},b.token)).error,/disabled/);
+failure={status:403,details:[{errorCode:'SENDER_ID_MISMATCH'}]};
+assert.match((await req('fcm/test',{},b.token)).error,/project mismatch/);
+failure={status:403};
+assert.match((await req('fcm/test',{},b.token)).error,/permission/);
+failure=null;delivered=[];
 await req('friends/request',{id:b.user.id},a.token);await req('friends/respond',{id:a.user.id,action:'accept'},b.token);
 const call=()=>req('calls/create',{id:b.user.id,video:true},a.token);
 let c=await call();await settle();

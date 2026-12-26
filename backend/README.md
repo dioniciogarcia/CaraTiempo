@@ -1,4 +1,6 @@
-# CaraTiempo backend + browser v0.5.4
+# CaraTiempo backend + browser v0.5.5
+
+0.5.5: Android test reports Firebase acceptance and safe error categories; browser push test remains unchanged.
 
 0.5.4: optional Android FCM HTTP v1 alerts; browser Web Push is unchanged. See FCM-SETUP.md.
 

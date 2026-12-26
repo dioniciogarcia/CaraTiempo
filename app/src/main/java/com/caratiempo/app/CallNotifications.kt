@@ -26,6 +26,8 @@ internal object CallNotifications {
     private const val MISSED="missed_calls"
     private const val ID=72
     val changed=MutableStateFlow(0L)
+    // In-process receipt proves the SDK delivered the test independently of the system banner.
+    val testReceipt=MutableStateFlow(0L)
     private val terminal=LinkedHashSet<String>()
     private fun manager(c:Context)=c.getSystemService(NotificationManager::class.java)
     fun configured(c:Context)=FirebaseApp.getApps(c).isNotEmpty()
@@ -74,6 +76,7 @@ internal object CallNotifications {
         if(type=="missed")cancel(c,id)
         if(type=="call"&&(id in terminal||Calls.state.value.active))return
         if(type !in setOf("call","missed","test"))return
+        if(type=="test")testReceipt.value=System.currentTimeMillis()
         changed.update{it+1}
         channels(c)
         if(!allowed(c))return
@@ -85,10 +88,11 @@ internal object CallNotifications {
             .setData(android.net.Uri.parse("caratiempo://alert/"+id))
         val open=PendingIntent.getActivity(c,0,launch,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val text=when(type){"call"->if(video)"Incoming video call" else "Incoming voice call";"missed"->"Missed call";else->"Notifications are working"}
-        val n=Notification.Builder(c,if(call)CHANNEL else MISSED)
+        val n=Notification.Builder(c,if(call||type=="test")CHANNEL else MISSED)
             .setSmallIcon(R.drawable.voice_icon).setContentTitle(if(type=="test")"CaraTiempo" else name.ifBlank{"CaraTiempo"})
             .setContentText(text).setCategory(if(call)Notification.CATEGORY_CALL else Notification.CATEGORY_MESSAGE)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(open)
+        if(type=="test")n.setTimeoutAfter(60_000)
         if(call)n.setTimeoutAfter(30_000).setOnlyAlertOnce(true).addAction(Notification.Action.Builder(android.R.drawable.ic_menu_call,"Open call",open).build())
         manager(c).notify(if(type=="missed")"missed:"+id else id,ID,n.build())
     }

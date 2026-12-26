@@ -1,6 +1,6 @@
 // One SQLite Durable Object for a small account directory; media never touches it.
 import {createKeys,sendPush,validSubscription} from './push.js';
-import {Fcm,validFcmToken} from './fcm.js';
+import {Fcm,validFcmToken,fcmErrorMessage} from './fcm.js';
 const DAY=86400000, CALL_LIFE=12*60*60*1000, RING_LIFE=10*60*1000;
 // A ringing call is announced again a few times, because a notification only sounds once.
 const RING_EVERY=10000, RING_TIMES=4, LISTENING=7000, SESSION_LIFE=30*DAY;
@@ -84,11 +84,12 @@ export class Accounts {
     return this.rows("SELECT p.*,s.hash FROM fcm_subs p JOIN sessions s ON s.user_id=p.user_id AND s.device_id=p.device_id WHERE p.user_id=? AND s.expires>? AND s.platform='android' AND (?='' OR p.device_id=?)",user,Date.now(),device,device);
   }
   async notifyFcm(user,message,ttl=30,device=''){
-    if(!this.fcm)return;
-    await Promise.all(this.fcmSubscribers(user,device).map(async sub=>{
+    if(!this.fcm)return ['unconfigured'];
+    return Promise.all(this.fcmSubscribers(user,device).map(async sub=>{
       const result=await this.fcm.send(sub,message,ttl).catch(()=> 'failed');
       if(result==='gone')this.run('DELETE FROM fcm_subs WHERE user_id=? AND device_id=? AND token=?',sub.user_id,sub.device_id,sub.token);
-      if(result==='failed')console.error('FCM delivery failed');
+      if(result!=='ok'&&result!=='gone')console.error('FCM delivery failed:',result);
+      return result;
     }));
   }
   cancelFcm(call){if(call)this.background(this.notifyFcm(call.callee,{type:'cancel',id:call.id},30))}
@@ -247,7 +248,16 @@ export class Accounts {
       return json({ok:true});
     }
     if(path==='/api/push/unsubscribe'&&method==='POST'){this.run('DELETE FROM push_subs WHERE user_id=? AND device_id=?',id,s.device_id);return json({ok:true})}
-    if(path==='/api/push/test'&&method==='POST'){
+    if((path==='/api/push/test'||path==='/api/fcm/test')&&method==='POST'){
+      if(s.platform==='android'){
+        if(!this.fcm)return error(fcmErrorMessage('unconfigured'),503);
+        if(!this.fcmSubscribers(id,s.device_id).length)return error('This device is not registered for notifications. Reopen CaraTiempo.',409);
+        if(!this.rate('test:'+id,10,600000))return error('Too many attempts. Try again later.',429);
+        const results=await this.notifyFcm(id,{type:'test',id:'test'},60,s.device_id);
+        if(results.includes('ok'))return json({ok:true,accepted:true});
+        return error(fcmErrorMessage(results[0]),results[0]==='gone'?409:502);
+      }
+      if(path==='/api/fcm/test')return error('Android device required',403);
       if(!this.subscribers(id,s.device_id).length&&!this.fcmSubscribers(id,s.device_id).length)return error('Turn on notifications first',409);
       if(!this.rate('test:'+id,10,600000))return error('Too many attempts. Try again later.',429);
       // Five seconds is enough to lock the phone and see it arrive.

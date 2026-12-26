@@ -107,6 +107,14 @@ class MainActivity:ComponentActivity(){
                 val alertChange by CallNotifications.changed.collectAsStateWithLifecycle()
                 var notificationStatus by remember{mutableStateOf("Checking…")}
                 var registered by remember{mutableStateOf(false)}
+                val testReceipt by CallNotifications.testReceipt.collectAsStateWithLifecycle()
+                var testStarted by remember{mutableStateOf(0L)}
+                var testingNotifications by remember{mutableStateOf(false)}
+                LaunchedEffect(testReceipt){
+                    if(testStarted>0&&testReceipt>=testStarted){
+                        account.message="Test received on this phone. If no banner appeared, check the Incoming calls notification channel."
+                    }
+                }
                 LaunchedEffect(account.token){
                     registered=false
                     if(account.token.isNotEmpty()&&CallNotifications.configured(this@MainActivity)&&Build.VERSION.SDK_INT>=33&&
@@ -228,10 +236,20 @@ class MainActivity:ComponentActivity(){
                                 onQuality={onWifi,q->Preferences.setQuality(this@MainActivity,onWifi,q);if(onWifi)wifi=q else mobile=q},
                                 onForgetRoom={SecretStore.clear(this@MainActivity);roomPassword=""},onMicTest={microphoneTest=true},systemEcho=systemEcho,onSystemEcho={Preferences.setSystemEcho(this@MainActivity,it);systemEcho=it},
                                 notifications={if(account.token.isNotEmpty())SettingRow(androidx.compose.material.icons.Icons.Outlined.Notifications,"Call notifications",notificationStatus,false){
-                                    TextAction(if(registered)"Test" else "Enable",onClick={
+                                    TextAction(if(testingNotifications)"Testing…" else if(registered)"Test" else "Enable",enabled=!testingNotifications,onClick={
                                         if(registered)scope.launch{
-                                            try{AccountApi.request("push/test",account.token,org.json.JSONObject());account.message="Test notification in 5 seconds. Lock your phone."}
-                                            catch(e:Exception){account.message=e.message?:"Test failed"}
+                                            val started=System.currentTimeMillis();testStarted=started;testingNotifications=true
+                                            account.message="Sending a real Firebase test…"
+                                            try{
+                                                val result=AccountApi.request("fcm/test",account.token,org.json.JSONObject())
+                                                if(!result.optBoolean("accepted"))throw IllegalStateException("Update the Cloudflare backend before testing")
+                                                if(CallNotifications.testReceipt.value<started){
+                                                    account.message="Firebase accepted the notification. Waiting for this phone to receive it…"
+                                                    repeat(20){if(CallNotifications.testReceipt.value>=started)return@repeat;delay(1000)}
+                                                }
+                                                account.message=if(CallNotifications.testReceipt.value>=started)"Test received on this phone. If no banner appeared, check Incoming calls notification settings." else "Firebase accepted it, but this phone did not receive it within 20 seconds. Check Google Play services and notification settings."
+                                            }catch(e:Exception){account.message=e.message?:"Test failed"}
+                                            finally{testingNotifications=false}
                                         }else if(!CallNotifications.allowed(this@MainActivity))enableNotifications()
                                         else {registered=false;CallNotifications.changed.value++}
                                     })
