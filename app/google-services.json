@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1062342129646",
+    "project_id": "caratiempo",
+    "storage_bucket": "caratiempo.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1062342129646:android:3212e8b69384fc651640ff",
+        "android_client_info": {
+          "package_name": "com.caratiempo.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCIwPSrzwoyO2xC7oSBdX8EgtF5s2VO4_0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
