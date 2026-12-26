@@ -184,7 +184,7 @@ class CallEngine(private val context:Context, private val ended:()->Unit) {
             }
             "invited"->{val link=BASE+"/#invite="+m.getString("token");Calls.update{it.copy(invite=link,shareId=it.shareId+1,status=if(room.isEmpty())"Waiting for guest" else "Waiting for "+contactName)}}
             "inviteError"->Calls.update{it.copy(status="Room already occupied; leave before making a new invitation.")}
-            "error"->fail(when(m.optString("code")){"password"->"Incorrect room password";"full"->"Room is full. Close other sessions."; "replaced"->"Session replaced";"ended"->"Call ended";"account"->"Call unavailable or sign-in expired";"deviceBusy"->"Already in this call on another device";else->"Room unavailable: "+m.optString("code")})
+            "error"->fail(when(m.optString("code")){"password"->"Incorrect room password";"full"->"Room is full. Close other sessions."; "replaced"->"Session replaced";"ended"->endedText(m.optString("reason"));"account"->"Call unavailable or sign-in expired";"deviceBusy"->"Answered on another device";else->"Room unavailable: "+m.optString("code")})
             "ready"->makePeer(m)
             "left"->if(m.optString("pair")==pair){closePeer();Calls.update{it.copy(status=if(room.isEmpty())"Waiting for guest" else "Waiting for "+contactName,connected=false,started=0,canInvite=room.isEmpty())}}
             "offer","answer"->{

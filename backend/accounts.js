@@ -1,7 +1,10 @@
 // One SQLite Durable Object for a small account directory; media never touches it.
 import {createKeys,sendPush,validSubscription} from './push.js';
 import {Fcm,validFcmToken,fcmErrorMessage} from './fcm.js';
-const DAY=86400000, CALL_LIFE=12*60*60*1000, RING_LIFE=10*60*1000;
+const DAY=86400000, CALL_LIFE=12*60*60*1000;
+// How long a call rings before it counts as missed, and how long an accepted call may take to join.
+export const RING_LIFE=90*1000;
+const JOIN_LIFE=60*1000, IDLE_LIFE=120*1000, HISTORY_KEEP=2000, HISTORY_PAGE=30;
 // A ringing call is announced again a few times, because a notification only sounds once.
 const RING_EVERY=10000, RING_TIMES=4, LISTENING=7000, SESSION_LIFE=30*DAY;
 const PUSH_SUBJECT='https://private-voice-room.dioniciogarcia.workers.dev';
@@ -42,10 +45,23 @@ export class Accounts {
       'CREATE TABLE IF NOT EXISTS push_keys (id INTEGER PRIMARY KEY CHECK(id=1), public_key TEXT NOT NULL, private_key TEXT NOT NULL)',
       'CREATE TABLE IF NOT EXISTS push_jobs (id TEXT PRIMARY KEY, kind TEXT NOT NULL, user_id TEXT NOT NULL, device_id TEXT NOT NULL, due INTEGER NOT NULL, sent INTEGER NOT NULL)',
       'CREATE TABLE IF NOT EXISTS missed (id TEXT PRIMARY KEY, callee TEXT NOT NULL, caller TEXT NOT NULL, video INTEGER NOT NULL, created INTEGER NOT NULL)',
-      'CREATE INDEX IF NOT EXISTS missed_callee ON missed(callee,created)'
+      'CREATE INDEX IF NOT EXISTS missed_callee ON missed(callee,created)',
+      // Which device took the call, when media first connected, and when the conversation was interrupted.
+      "CREATE TABLE IF NOT EXISTS call_state (id TEXT PRIMARY KEY, device TEXT NOT NULL DEFAULT '', connected INTEGER NOT NULL DEFAULT 0, idle INTEGER NOT NULL DEFAULT 0, logged INTEGER NOT NULL DEFAULT 0)",
+      'CREATE TABLE IF NOT EXISTS history_rev (user_id TEXT PRIMARY KEY, rev INTEGER NOT NULL)'
     ])this.sql.exec(s);
+    this.historyTables();
     // Which devices are showing Contacts right now; they ring by themselves.
     this.listening=new Map();
+  }
+  // Recents: one row per person per call, so deleting yours never touches the other person's.
+  historyTables(){
+    const fresh=!this.row("SELECT name FROM sqlite_master WHERE type='table' AND name='history'");
+    this.run('CREATE TABLE IF NOT EXISTS history (user_id TEXT NOT NULL, call_id TEXT NOT NULL, peer_id TEXT NOT NULL, outgoing INTEGER NOT NULL, video INTEGER NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL, connected INTEGER NOT NULL DEFAULT 0, ended INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id,call_id))');
+    this.run('CREATE INDEX IF NOT EXISTS history_recent ON history(user_id,created DESC,call_id DESC)');
+    this.run("CREATE INDEX IF NOT EXISTS history_missed ON history(user_id,created DESC,call_id DESC) WHERE outgoing=0 AND status='missed'");
+    // Missed calls were already kept before Recents existed; start with those.
+    if(fresh)this.run("INSERT OR IGNORE INTO history(user_id,call_id,peer_id,outgoing,video,status,created) SELECT callee,id,caller,0,video,'missed',created FROM missed");
   }
   row(q,...args){return this.sql.exec(q,...args).toArray()[0]}
   rows(q,...args){return this.sql.exec(q,...args).toArray()}
@@ -83,16 +99,80 @@ export class Accounts {
   fcmSubscribers(user,device=''){
     return this.rows("SELECT p.*,s.hash FROM fcm_subs p JOIN sessions s ON s.user_id=p.user_id AND s.device_id=p.device_id WHERE p.user_id=? AND s.expires>? AND s.platform='android' AND (?='' OR p.device_id=?)",user,Date.now(),device,device);
   }
-  async notifyFcm(user,message,ttl=30,device=''){
+  async notifyFcm(user,message,ttl=30,device='',except=''){
     if(!this.fcm)return ['unconfigured'];
-    return Promise.all(this.fcmSubscribers(user,device).map(async sub=>{
+    return Promise.all(this.fcmSubscribers(user,device).filter(sub=>!except||sub.device_id!==except).map(async sub=>{
       const result=await this.fcm.send(sub,message,ttl).catch(()=> 'failed');
       if(result==='gone')this.run('DELETE FROM fcm_subs WHERE user_id=? AND device_id=? AND token=?',sub.user_id,sub.device_id,sub.token);
       if(result!=='ok'&&result!=='gone')console.error('FCM delivery failed:',result);
       return result;
     }));
   }
-  cancelFcm(call){if(call)this.background(this.notifyFcm(call.callee,{type:'cancel',id:call.id},30))}
+  // Stops the ringing on the called person's phones, except the one that answered.
+  cancelFcm(call,reason='ended',except=''){if(call)this.background(this.notifyFcm(call.callee,{type:'cancel',id:call.id,reason},120,'',except))}
+  state(id){return this.row('SELECT * FROM call_state WHERE id=?',id)||{id,device:'',connected:0,idle:0,logged:0}}
+  setState(id,field,value){this.run('INSERT OR IGNORE INTO call_state(id) VALUES(?)',id);this.run(`UPDATE call_state SET ${field}=? WHERE id=?`,value,id)}
+  bump(...users){for(const user of users)this.run('INSERT INTO history_rev VALUES(?,1) ON CONFLICT(user_id) DO UPDATE SET rev=rev+1',user)}
+  // Writes the result once for each person. A call that reconnects and ends again only updates its own two rows.
+  record(call,mine,theirs,ended){
+    const st=this.state(call.id);
+    for(const [user,peer,outgoing,status] of [[call.caller,call.callee,1,mine],[call.callee,call.caller,0,theirs]]){
+      if(st.logged)this.run('UPDATE history SET status=?,connected=?,ended=? WHERE user_id=? AND call_id=?',status,st.connected,ended,user,call.id);
+      else{
+        this.run('INSERT OR IGNORE INTO history VALUES(?,?,?,?,?,?,?,?,?)',user,call.id,peer,outgoing,call.video,status,call.created,st.connected,ended);
+        this.run('DELETE FROM history WHERE user_id=? AND created<(SELECT created FROM history WHERE user_id=? ORDER BY created DESC,call_id DESC LIMIT 1 OFFSET ?)',user,user,HISTORY_KEEP);
+      }
+    }
+    this.setState(call.id,'logged',1);this.bump(call.caller,call.callee);
+  }
+  // The only place a call ends. `why` is used when nobody accepted: cancelled, missed, declined or busy.
+  finish(call,why,quiet=false){
+    if(!call||call.ended)return false;
+    const st=this.state(call.id),now=Date.now();
+    this.run('UPDATE calls SET ended=1 WHERE id=?',call.id);this.run('DELETE FROM push_jobs WHERE id=?',call.id);
+    if(call.accepted){const result=st.connected?'completed':'failed';this.record(call,result,result,st.idle||now)}
+    else{
+      this.record(call,why,why==='declined'?'declined':'missed',now);
+      if(why==='declined')this.cancelFcm(call,why);else if(!quiet)this.miss(call);
+    }
+    return true;
+  }
+  async room(id,path,body){
+    if(!this.env.ROOM)return null;
+    const response=await this.env.ROOM.get(this.env.ROOM.idFromName('account:'+id)).fetch('https://internal/internal/'+path,{method:'POST',body:JSON.stringify(body||{})});
+    return response.ok?response:null;
+  }
+  async live(id){try{const r=await this.room(id,'live');return r?(await r.json()).users||[]:[]}catch{return []}}
+  // Looks for a call this person is really in right now. The Room is asked, so a crashed call never blocks a new one.
+  async current(user,from){
+    const rows=this.rows('SELECT * FROM (SELECT * FROM calls WHERE caller=? AND ended=0 UNION ALL SELECT * FROM calls WHERE callee=? AND ended=0) WHERE expires>? ORDER BY created DESC LIMIT 4',user,user,Date.now());
+    for(const call of rows){
+      if(!call.accepted&&call.caller===from&&call.callee===user){
+        // Calling again replaces the previous unanswered call, so two never ring together.
+        if(this.finish(call,'cancelled',true)){this.cancelFcm(call,'cancelled');await this.room(call.id,'finish',{reason:'cancelled'}).catch(()=>{})}
+        continue;
+      }
+      if(!call.accepted&&(call.caller!==user||call.created<=Date.now()-RING_LIFE))continue;
+      const inside=await this.live(call.id),together=[call.caller,call.callee].includes(from);
+      if(inside.includes(user)){
+        if(!together)return {busy:true};
+        if(!call.accepted)return {join:call};
+        if(inside.includes(from))return {busy:true};
+      }else{const idle=this.state(call.id).idle;if(!together&&!(idle&&idle<Date.now()-IDLE_LIFE))continue}
+      // Left over from a call that dropped: close it so the new one can start.
+      const again=this.row('SELECT * FROM calls WHERE id=?',call.id);
+      if(again?.accepted&&this.finish(again))await this.room(call.id,'finish',{reason:'ended'}).catch(()=>{});
+    }
+    return {};
+  }
+  // One device takes the call. Asking again from the same device is fine; any other device is refused.
+  claim(call,device){
+    const st=this.state(call.id);
+    if(call.accepted)return !st.device||st.device===device;
+    this.run('UPDATE calls SET accepted=1 WHERE id=?',call.id);this.run('DELETE FROM push_jobs WHERE id=?',call.id);
+    this.setState(call.id,'device',device);this.cancelFcm(call,'answered',device);
+    return true;
+  }
   ringing(id){
     const now=Date.now();
     return this.row('SELECT c.*,u.username FROM calls c JOIN users u ON u.id=c.caller WHERE c.id=? AND c.ended=0 AND c.accepted=0 AND c.created>?',id,now-RING_LIFE);
@@ -111,6 +191,7 @@ export class Accounts {
     const count=this.row('SELECT COUNT(*) AS n FROM missed WHERE callee=?',call.callee).n;
     if(caller){this.background(this.notify(this.subscribers(call.callee),{type:'missed',id:call.id,name:caller.username,video:!!call.video,count},DAY/1000));this.background(this.notifyFcm(call.callee,{type:'missed',id:call.id,name:caller.username,video:!!call.video},3600));}
   }
+  rev(user){return this.row('SELECT rev FROM history_rev WHERE user_id=?',user)?.rev||0}
   async schedule(){
     if(!this.ctx.storage.setAlarm)return;
     const next=this.row('SELECT MIN(due) AS due FROM push_jobs')?.due;
@@ -123,7 +204,9 @@ export class Accounts {
       const call=this.ringing(job.id);
       if(!call){
         this.run('DELETE FROM push_jobs WHERE id=?',job.id);
-        const old=this.row('SELECT * FROM calls WHERE id=? AND ended=0 AND accepted=0',job.id);if(old)this.miss(old);
+        const old=this.row('SELECT * FROM calls WHERE id=? AND ended=0',job.id);
+        // Nobody answered in time, or a device accepted and then never came.
+        if(old&&this.finish(old,'missed'))work.push(this.room(old.id,'finish',{reason:old.accepted?'failed':'missed'}));
         continue;
       }
       const sent=job.sent+1,again=sent<RING_TIMES&&this.subscribers(call.callee).length;
@@ -153,16 +236,29 @@ export class Accounts {
       const s=await this.auth(body.token);if(!s||!uuid(body.room)||s.device_id!==body.deviceId)return error('Unauthorized',401);
       const room=this.row('SELECT * FROM calls WHERE id=? AND ended=0 AND expires>?',body.room,now);
       if(!room||![room.caller,room.callee].includes(s.user_id)||(room.callee===s.user_id&&!room.accepted&&room.created<=now-RING_LIFE))return error('Call unavailable',403);
-      if(room.callee===s.user_id){if(!room.accepted)this.cancelFcm(room);this.run('UPDATE calls SET accepted=1 WHERE id=?',room.id);this.run('DELETE FROM push_jobs WHERE id=?',room.id)}
+      if(room.callee===s.user_id){
+        if(!this.claim(room,s.device_id))return error('Answered on another device',409);
+        this.run('DELETE FROM push_jobs WHERE id=?',room.id);
+      }
+      if(this.state(room.id).idle)this.setState(room.id,'idle',0);
       return json({userId:s.user_id,deviceId:s.device_id});
     }
     if(path==='/internal/finish'&&method==='POST'){
-      if(uuid(body.room)){
-        // Only someone inside the call can finish it, so if nobody accepted, the caller gave up.
-        const call=this.row('SELECT * FROM calls WHERE id=? AND ended=0',body.room);
-        this.run('UPDATE calls SET ended=1 WHERE id=?',body.room);
-        if(call&&!call.accepted)this.miss(call);else this.run('DELETE FROM push_jobs WHERE id=?',body.room);
-      }
+      // Only someone inside the call can finish it, so if nobody accepted, the caller gave up.
+      if(uuid(body.room))this.finish(this.row('SELECT * FROM calls WHERE id=?',body.room),'cancelled');
+      return json({ok:true});
+    }
+    // Audio or video is flowing: this starts the clock for the duration in Recents. Reconnecting never restarts it.
+    if(path==='/internal/connected'&&method==='POST'){
+      const call=uuid(body.room)&&this.row('SELECT * FROM calls WHERE id=? AND ended=0 AND accepted=1',body.room);
+      if(call&&!this.state(call.id).connected)this.setState(call.id,'connected',now);
+      return json({ok:true});
+    }
+    // Someone lost the connection, so the talking stopped now. They may come back: the call stays open.
+    // Once nobody is left, Recents gets it too.
+    if(path==='/internal/idle'&&method==='POST'){
+      const call=uuid(body.room)&&this.row('SELECT * FROM calls WHERE id=? AND ended=0 AND accepted=1',body.room);
+      if(call){if(!this.state(call.id).idle)this.setState(call.id,'idle',now);const st=this.state(call.id);if(body.empty&&st.connected)this.record(call,'completed','completed',st.idle)}
       return json({ok:true});
     }
     // Internal endpoints are not exposed by the outer Worker.
@@ -265,39 +361,94 @@ export class Accounts {
       return json({ok:true});
     }
     if(path==='/api/missed'&&method==='GET')return json({missed:this.rows('SELECT m.id,m.video,m.created,u.username,u.id AS userId FROM missed m JOIN users u ON u.id=m.caller WHERE m.callee=? ORDER BY m.created DESC LIMIT 30',id)});
-    if(path==='/api/missed/clear'&&method==='POST'){this.run('DELETE FROM missed WHERE callee=?',id);return json({ok:true})}
+    if(path==='/api/missed/clear'&&method==='POST'){
+      if(this.row('SELECT id FROM missed WHERE callee=? LIMIT 1',id)){this.run('DELETE FROM missed WHERE callee=?',id);this.bump(id)}
+      return json({ok:true});
+    }
+    if(path==='/api/history'&&method==='GET'){
+      const query=new URL(req.url).searchParams,only=query.get('filter')==='missed'?" AND h.outgoing=0 AND h.status='missed'":'';
+      const limit=Math.min(50,Math.max(1,Number.parseInt(query.get('limit'),10)||HISTORY_PAGE));
+      const cursor=/^(\d{1,16})_([0-9a-f-]{36})$/i.exec(query.get('before')||'');
+      if(query.get('before')&&!cursor)return error('Invalid page');
+      const from=cursor?[Number(cursor[1]),Number(cursor[1]),cursor[2]]:[];
+      const found=this.rows('SELECT h.*,u.username FROM history h JOIN users u ON u.id=h.peer_id WHERE h.user_id=?'+only+(cursor?' AND h.created<=? AND (h.created<? OR h.call_id<?)':'')+' ORDER BY h.created DESC,h.call_id DESC LIMIT ?',id,...from,limit+1);
+      const page=found.slice(0,limit),last=page.at(-1);
+      return json({calls:page.map(h=>({id:h.call_id,userId:h.peer_id,username:h.username,video:!!h.video,outgoing:!!h.outgoing,status:h.status,created:h.created,connected:h.connected,ended:h.ended,duration:h.connected?Math.max(0,Math.round((h.ended-h.connected)/1000)):0})),
+        next:found.length>limit?last.created+'_'+last.call_id:null,rev:this.rev(id)});
+    }
+    if(path==='/api/history/delete'&&method==='POST'){
+      // One call, or the few that the list shows as a single line.
+      const ids=Array.isArray(body.ids)?body.ids:[body.id];
+      if(!ids.length||ids.length>50||!ids.every(uuid))return error('Invalid call');
+      for(const call of ids){this.run('DELETE FROM history WHERE user_id=? AND call_id=?',id,call);this.run('DELETE FROM missed WHERE callee=? AND id=?',id,call)}
+      this.bump(id);return json({ok:true});
+    }
+    if(path==='/api/history/clear'&&method==='POST'){
+      this.run('DELETE FROM history WHERE user_id=?',id);this.run('DELETE FROM missed WHERE callee=?',id);this.bump(id);return json({ok:true});
+    }
     if(path==='/api/calls'&&method==='GET'){
       if(this.listening.size>2000)this.listening.clear();
       this.listening.set(id+s.device_id,now);
-      return json({calls:this.rows('SELECT c.id,c.video,c.created,u.username FROM calls c JOIN users u ON c.caller=u.id WHERE c.callee=? AND c.ended=0 AND c.accepted=0 AND c.created>? AND c.expires>? ORDER BY c.created DESC LIMIT 20',id,now-RING_LIFE,now)});
+      return json({calls:this.rows('SELECT c.id,c.video,c.created,u.username FROM calls c JOIN users u ON c.caller=u.id WHERE c.callee=? AND c.ended=0 AND c.accepted=0 AND c.created>? AND c.expires>? ORDER BY c.created DESC LIMIT 20',id,now-RING_LIFE,now),
+        // Lets an open app notice new history without asking for it again and again.
+        history:this.rev(id),missed:this.row('SELECT COUNT(*) AS n FROM missed WHERE callee=?',id).n});
     }
     if(path==='/api/calls/status'&&method==='GET'){
       const callId=new URL(req.url).searchParams.get('id');
       if(!uuid(callId))return error('Invalid call');
       const room=this.row('SELECT * FROM calls WHERE id=?',callId);
       if(!room||![room.caller,room.callee].includes(id))return error('Call unavailable',404);
-      return json({active:!room.ended&&room.expires>now&&(room.accepted===1||room.created>now-RING_LIFE)});
+      const active=!room.ended&&room.expires>now&&(room.accepted===1||room.created>now-RING_LIFE),st=this.state(room.id);
+      return json({active,state:!active?'ended':st.connected?'connected':room.accepted?'accepted':'ringing',mine:!st.device||st.device===s.device_id||room.caller===id,
+        video:!!room.video,incoming:room.callee===id,username:this.row('SELECT username FROM users WHERE id=?',room.caller===id?room.callee:room.caller)?.username||'',
+        left:active&&!room.accepted?room.created+RING_LIFE-now:0,outcome:active?null:this.row('SELECT status FROM history WHERE user_id=? AND call_id=?',id,room.id)?.status||null});
+    }
+    // The called person pressed Accept. Checked here before any microphone or camera is used.
+    if(path==='/api/calls/accept'&&method==='POST'){
+      if(!uuid(body.id))return error('Invalid call');
+      const call=this.row('SELECT * FROM calls WHERE id=? AND callee=?',body.id,id);
+      if(!call)return error('Call unavailable',404);
+      if(call.ended||call.expires<=now||(!call.accepted&&call.created<=now-RING_LIFE))return error('This call has ended.',410);
+      if(!this.claim(call,s.device_id))return error('Answered on another device.',409);
+      if(!call.accepted){this.run('INSERT OR REPLACE INTO push_jobs VALUES(?,?,?,?,?,?)',call.id,'join',id,s.device_id,now+JOIN_LIFE,0);await this.schedule()}
+      return json({ok:true,id:call.id,video:!!call.video});
     }
     if(path==='/api/calls/create'&&method==='POST'){
       const other=body.id;if(!uuid(other)||this.relationship(id,other)?.status!=='accepted')return error('Only accepted contacts can be called',403);
       if(!this.rate('calls:'+id,30,3600000))return error('Call limit reached',429);
-      this.run('DELETE FROM calls WHERE expires<?',now-DAY);
+      const existing=await this.current(other,id);
+      if(this.relationship(id,other)?.status!=='accepted')return error('Only accepted contacts can be called',403);
+      // They are calling each other at the same moment: that is one call.
+      const waiting=existing.join&&this.row('SELECT * FROM calls WHERE id=? AND ended=0',existing.join.id);
+      if(waiting&&this.claim(waiting,s.device_id))return json({id:waiting.id});
+      for(const old of this.rows('SELECT * FROM calls WHERE expires<?',now-DAY)){
+        if(!old.ended){this.finish(old,'missed',true)}
+        this.run('DELETE FROM calls WHERE id=?',old.id);this.run('DELETE FROM call_state WHERE id=?',old.id);
+      }
       const room=crypto.randomUUID();
       this.run('INSERT INTO calls(id,caller,callee,video,created,expires) VALUES(?,?,?,?,?,?)',room,id,other,body.video===true?1:0,now,now+CALL_LIFE);
+      this.run('INSERT INTO call_state(id) VALUES(?)',room);
+      if(existing.busy){
+        const name=this.row('SELECT username FROM users WHERE id=?',other).username;
+        this.finish(this.row('SELECT * FROM calls WHERE id=?',room),'busy');
+        return json({error:name[0].toUpperCase()+name.slice(1)+' is on another call.',code:'busy'},409);
+      }
       const away=this.subscribers(other).length;
       this.run('INSERT INTO push_jobs VALUES(?,?,?,?,?,?)',room,'ring',other,'',away?now+RING_EVERY:now+RING_LIFE+1000,away?1:RING_TIMES);
       await this.schedule();
       if(away)this.background(this.ring(this.ringing(room)));
-      this.background(this.notifyFcm(other,{type:'call',id:room,name:s.username,video:body.video===true},30));
+      this.background(this.notifyFcm(other,{type:'call',id:room,name:s.username,video:body.video===true,created:now},RING_LIFE/1000-30));
       return json({id:room});
     }
     if(path==='/api/calls/end'&&method==='POST'){
       if(!uuid(body.id))return error('Invalid call');
       const room=this.row('SELECT * FROM calls WHERE id=?',body.id);
       if(!room||![room.caller,room.callee].includes(id))return error('Call unavailable',404);
-      this.run('UPDATE calls SET ended=1 WHERE id=?',room.id);
-      if(!room.ended&&!room.accepted&&id===room.caller)this.miss(room);else {this.run('DELETE FROM push_jobs WHERE id=?',room.id);if(!room.ended)this.cancelFcm(room)}
-      if(this.env.ROOM)await this.env.ROOM.get(this.env.ROOM.idFromName('account:'+room.id)).fetch('https://internal/internal/finish',{method:'POST'});
+      // Declining on a tablet a moment after answering on the phone must not hang up the phone.
+      const st=this.state(room.id);
+      if(!room.ended&&room.accepted&&id===room.callee&&st.device&&st.device!==s.device_id)return json({ok:true,answered:true});
+      this.finish(room,id===room.caller?'cancelled':'declined');
+      await this.room(room.id,'finish',{reason:room.accepted?'ended':id===room.caller?'cancelled':'declined'});
       return json({ok:true});
     }
     return error('Not found',404);

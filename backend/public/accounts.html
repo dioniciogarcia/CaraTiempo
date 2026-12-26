@@ -5,9 +5,9 @@
 <title>CaraTiempo</title><link rel="manifest" href="/manifest.json"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="icon" href="/icon.svg" type="image/svg+xml">
 <script src="/theme.js?v=80"></script>
 <link rel="preload" href="/fonts/jakarta-semibold.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="/fonts/jakarta-extrabold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=90"><link rel="stylesheet" href="/accounts.css?v=91"><link rel="stylesheet" href="/desk.css?v=90">
+<link rel="stylesheet" href="/style.css?v=100"><link rel="stylesheet" href="/accounts.css?v=100"><link rel="stylesheet" href="/desk.css?v=100">
 </head><body class="contacts-page"><div class="status-strip" aria-hidden="true"></div><main class="account-shell">
-<header class="account-header"><h1>CaraTiempo</h1><a class="round i-link desk" id="roomLink" href="/?room=1" aria-label="Private room" data-l="room"></a><div class="phone account-actions"><button type="button" class="text" id="quickLogout" data-t="signOut">Sign out</button><button id="me" class="phone" type="button" data-open="settings" aria-label="Settings and your account" data-l="settingsAccount"><span class="avatar" id="meAvatar" aria-hidden="true"></span></button></div></header>
+<header class="account-header"><h1 id="pageTitle">CaraTiempo</h1><a class="round i-link desk" id="roomLink" href="/?room=1" aria-label="Private room" data-l="room"></a><div class="phone account-actions"><button type="button" class="text" id="quickLogout" data-t="signOut">Sign out</button><button id="me" class="phone" type="button" data-open="settings" aria-label="Settings and your account" data-l="settingsAccount"><span class="avatar" id="meAvatar" aria-hidden="true"></span></button></div></header>
 <section id="login" hidden><div class="login-inner">
 <h1 id="loginTitle">CaraTiempo</h1><p class="login-sub" id="loginSub" data-t="signInSub">Sign in to call your contacts</p>
 <form id="credentials"><div class="field"><label for="username" data-t="username">Username</label><input id="username" required minlength="3" maxlength="24" autocapitalize="none" autocorrect="off" autocomplete="username" spellcheck="false" enterkeyhint="next"></div>
@@ -22,10 +22,11 @@
 <div class="big-actions phone"><a class="big i-link" href="/?room=1"><span data-t="room">Private room</span></a><button type="button" class="big i-add" data-open="add"><span data-t="add">Add contact</span></button></div>
 <p id="message" role="status" class="message" hidden></p>
 <div id="addSlot" class="desk"></div>
+<nav class="tabs" id="tabs"><button type="button" class="tab i-people" id="tabContacts" aria-current="page"><span data-t="contacts">Contacts</span></button><button type="button" class="tab i-recents" id="tabRecents"><span data-t="recents">Recents</span><b class="badge" id="recentsBadge" aria-hidden="true" hidden></b></button></nav>
 <div class="side-list">
 <div id="notifyCard" class="notify" hidden><span class="icon i-bell" aria-hidden="true"></span><h2 data-t="notifyTitle">Get calls when CaraTiempo is closed</h2><p id="notifyText"></p><div class="pair"><button type="button" class="pill quiet" id="notifyLater" data-t="notNow">Not now</button><button type="button" class="pill" id="notifyYes"></button></div></div>
-<div id="missed" class="contact-list"></div>
 <div id="friends" class="contact-list"></div>
+<div id="recents" class="contact-list recents" hidden><div class="recents-bar"><div class="segments" id="recentsFilter"><button type="button" data-only="0" aria-pressed="true" data-t="all">All</button><button type="button" data-only="1" aria-pressed="false" data-t="missed">Missed</button></div><button type="button" class="text muted" id="recentsClear" data-t="clearAll" hidden>Clear</button></div><div id="recentsList"></div></div>
 <div class="tools phone" id="tools"><span class="presence-dot" aria-hidden="true"></span><span id="connectionState" role="status">Waiting for calls</span><button type="button" class="round quiet i-refresh" id="refresh" aria-label="Refresh contacts" data-l="refresh"></button></div>
 <p class="hint" id="reach">Keep CaraTiempo open to receive calls. Calls can't reach this phone while Safari is closed or asleep.</p>
 </div>
@@ -46,6 +47,11 @@
 <dialog id="contactSheet" class="sheet" aria-labelledby="contactName"><div class="person"><span class="avatar" id="contactAvatar" aria-hidden="true"></span><div><h2 id="contactName" tabindex="-1" autofocus></h2><p id="contactUser"></p></div><button type="button" class="round quiet i-close" data-close aria-label="Close" data-l="close"></button></div>
 <div class="pair"><button type="button" class="pill quiet i-call" id="contactVoice" data-t="voice">Voice</button><button type="button" class="pill i-video" id="contactVideo" data-t="video">Video</button></div>
 <button type="button" class="text danger wide" id="contactRemove" data-t="removeContact">Remove contact</button></dialog>
+
+<dialog id="recentSheet" class="sheet" aria-labelledby="recentName"><div class="person"><span class="avatar" id="recentAvatar" aria-hidden="true"></span><div><h2 id="recentName" tabindex="-1" autofocus></h2><p id="recentUser"></p></div><button type="button" class="round quiet i-close" data-close aria-label="Close" data-l="close"></button></div>
+<div class="pair" id="recentCalls"><button type="button" class="pill quiet i-call" id="recentVoice" data-t="voice">Voice</button><button type="button" class="pill i-video" id="recentVideo" data-t="video">Video</button></div><p class="hint" id="recentNote" hidden></p>
+<ul class="records" id="recentRecords"></ul>
+<button type="button" class="text danger wide" id="recentDelete" data-t="deleteRecent">Delete from Recents</button></dialog>
 
 <dialog id="confirm" class="sheet" aria-labelledby="confirmTitle"><h2 id="confirmTitle" tabindex="-1" autofocus></h2><p class="sheet-intro" id="confirmText"></p><div class="pair"><button type="button" class="pill quiet" data-close data-t="cancel">Cancel</button><button type="button" class="pill danger" id="confirmYes"></button></div></dialog>
 
@@ -68,4 +74,4 @@
 <p class="sheet-intro" data-t="installIntro">iPhone only lets apps on the Home Screen notify you.</p>
 <ol class="steps"><li><span data-t="installStep1">In Safari, tap Share</span><span class="icon i-ios-share" aria-hidden="true"></span></li><li data-t="installStep2">Choose Add to Home Screen</li><li data-t="installStep3">Open CaraTiempo from its new icon, sign in and turn on notifications</li></ol>
 <button type="button" class="pill quiet wide" data-close data-t="close">Close</button></dialog>
-<script type="module" src="/accounts-web.js?v=91"></script></body></html>
+<script type="module" src="/accounts-web.js?v=100"></script></body></html>

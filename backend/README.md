@@ -1,4 +1,13 @@
-# CaraTiempo backend + browser v0.5.6
+# CaraTiempo backend + browser v0.6.0
+
+0.6.0: Recents (synced call history) and a complete call lifecycle.
+- **Tables, all additive:** `history` (one row per person per call, so each person deletes only their own), `call_state` (which device accepted, when media connected, when it was interrupted) and `history_rev` (a counter that tells open apps something changed). Existing tables are not altered. Earlier missed calls are copied into `history` once.
+- **Endpoints:** `GET /api/history?limit=&before=&filter=missed`, `POST /api/history/delete {id}` or `{ids}`, `POST /api/history/clear`, `POST /api/calls/accept {id}`. `GET /api/calls` also returns `history` and `missed`; `GET /api/calls/status` also returns `state`, `outcome`, `left`, `mine`, `incoming`, `video` and `username`. `POST /api/calls/create` answers 409 with `code:"busy"` when the other person is really in another call (the call room is asked, so a crashed call never blocks anyone).
+- **Results:** completed, missed, declined, cancelled, busy, failed. The duration runs from the first `media` message in the call room until someone leaves or drops out; ringing is not counted and reconnecting never restarts it.
+- **Ringing** lasts 90 seconds (`RING_LIFE`); then the call ends for both sides. Only one device can accept. An accepted call that nobody joins within 60 seconds ends.
+- Older Android, Wear and TV versions keep working: joining the room still counts as accepting, and their calls appear in Recents.
+- FCM `cancel` messages are now high priority so a sleeping phone stops ringing at once. Redirect handling and error reporting in `fcm.js` are unchanged.
+- Website: `recents.js` holds the list for phones and the PC sidebar.
 
 0.5.6: Fixes Cloudflare fetch compatibility for Google OAuth and FCM; rejects redirects without forwarding credentials.
 
@@ -63,5 +72,8 @@ node tests/pcm.mjs
 node tests/output.mjs
 node tests/account-call.mjs
 node tests/push.mjs
+node tests/fcm.mjs
+node tests/calls.mjs
+node tests/recents.mjs
 ```
 SQLite mock tests use Node's SQLite and fake WebSockets; they are not a live Workers deployment test. Browser and native device tests are still needed.

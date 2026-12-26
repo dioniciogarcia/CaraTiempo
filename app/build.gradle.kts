@@ -12,8 +12,8 @@ android {
         applicationId = "com.caratiempo.app"
         minSdk = 31
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.3.7"
+        versionCode = 15
+        versionName = "0.3.8"
         // Phones only; leaves out 28 MB of code for desktop processors.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
@@ -24,6 +24,7 @@ android {
 dependencies {
     implementation("com.google.firebase:firebase-messaging:24.1.2")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")
     // Firebase brings a legacy Fragment dependency; Activity Result requires a recent version.

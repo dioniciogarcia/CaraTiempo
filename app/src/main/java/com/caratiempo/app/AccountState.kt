@@ -11,7 +11,6 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 internal data class Person(val id:String,val username:String,val status:String,val outgoing:Boolean=false)
-internal data class Ringing(val id:String,val username:String,val video:Boolean)
 internal data class Device(val id:String,val name:String,val platform:String,val current:Boolean)
 
 /** Everything the screens know about the signed-in account. Drawing code never talks to the server directly. */
@@ -20,15 +19,14 @@ internal class AccountState(private val context:Context,private val scope:Corout
     var username by mutableStateOf("");private set
     var people by mutableStateOf(emptyList<Person>());private set
     var results by mutableStateOf(emptyList<Person>());private set
-    var incoming by mutableStateOf(emptyList<Ringing>());private set
     var devices by mutableStateOf(emptyList<Device>());private set
     var busy by mutableStateOf(false);private set
     var message by mutableStateOf("")
-    private val answered=mutableSetOf<String>()
+    /** Call history. It follows the account, so signing in again brings it back. */
+    val recents=RecentsState(scope,{token},::handle)
 
-    fun wasAnswered(id:String)=id in answered
     private fun clear(){
-        SecretStore.clear(context,"account_session");CallNotifications.clear(context);token="";username="";people=emptyList();results=emptyList();incoming=emptyList();devices=emptyList()
+        SecretStore.clear(context,"account_session");IncomingCalls.clear(context);recents.reset();token="";username="";people=emptyList();results=emptyList();devices=emptyList()
     }
     private fun handle(e:Exception){
         if(e is AccountError&&e.status==401&&token.isNotEmpty())clear()
@@ -45,8 +43,10 @@ internal class AccountState(private val context:Context,private val scope:Corout
     internal suspend fun refresh(credential:String){
         val me=AccountApi.request("me",credential)
         val f=AccountApi.request("friends",credential).optJSONArray("friends").objects().map(::person)
-        val i=AccountApi.request("calls",credential).optJSONArray("calls").objects().map{Ringing(it.getString("id"),it.getString("username"),it.optInt("video")==1)}
-        if(token==credential){username=me.getString("username");people=f;incoming=i.filter{it.id !in answered}}
+        val c=AccountApi.request("calls",credential)
+        val now=System.currentTimeMillis()
+        val i=c.optJSONArray("calls").objects().map{Ringing(it.getString("id"),it.getString("username"),it.optInt("video")==1,now+RingRules.LIFE)}
+        if(token==credential){username=me.getString("username");people=f;recents.revision=c.optLong("history",-1);recents.missed=c.optInt("missed");IncomingCalls.sync(context,i)}
     }
     /** Runs until cancelled; call only while the app is visible and not in a call. */
     suspend fun poll(){
@@ -78,19 +78,6 @@ internal class AccountState(private val context:Context,private val scope:Corout
     fun call(person:Person,video:Boolean,onCall:(CallLaunch)->Unit)=action{
         val call=AccountApi.request("calls/create",token,JSONObject().put("id",person.id).put("video",video))
         onCall(CallLaunch(token,video,call.getString("id"),person.username))
-    }
-    fun join(call:Ringing,onCall:(CallLaunch)->Unit){
-        if(busy)return
-        CallNotifications.cancel(context,call.id);answered+=call.id;incoming=incoming.filter{it.id!=call.id}
-        onCall(CallLaunch(token,call.video,call.id,call.username))
-    }
-    fun decline(call:Ringing){
-        // Hide the screen at once, and keep it hidden even if the server is slow.
-        CallNotifications.cancel(context,call.id);answered+=call.id;incoming=incoming.filter{it.id!=call.id}
-        val credential=token
-        scope.launch{
-            try{AccountApi.request("calls/end",credential,JSONObject().put("id",call.id))}catch(e:CancellationException){throw e}catch(e:Exception){handle(e)}
-        }
     }
     private suspend fun fetchDevices(){
         val current=Preferences.device(context)

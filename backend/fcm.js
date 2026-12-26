@@ -58,7 +58,7 @@ export class Fcm {
   }
   async send(sub,data,ttl=30){
     let access;try{access=await this.access()}catch(e){return e instanceof FcmError?e.code:'unavailable'}
-    const payload={message:{token:sub.token,data:Object.fromEntries(Object.entries({...data,binding:sub.hash}).map(([k,v])=>[k,String(v)])),android:{priority:data.type==='cancel'?'NORMAL':'HIGH',ttl:ttl+'s'}}};
+    const payload={message:{token:sub.token,data:Object.fromEntries(Object.entries({...data,binding:sub.hash}).map(([k,v])=>[k,String(v)])),android:{priority:'HIGH',ttl:ttl+'s'}}};
     let response;try{response=await googlePost('https://fcm.googleapis.com/v1/projects/'+this.project+'/messages:send',{Authorization:'Bearer '+access,'Content-Type':'application/json'},JSON.stringify(payload),'fcm')}catch(e){return e instanceof FcmError?e.code:'failed'}
     if(response.ok){await response.body?.cancel();return 'ok'}
     if(response.status===401)this.cached=null;

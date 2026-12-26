@@ -37,6 +37,18 @@ body:not(.signed-out) .account-shell{position:fixed;inset:0 auto 0 0;width:var(-
 .me-row small{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:13px;font-weight:400}
 .me-row .icon{color:var(--muted)}
 
+/* Contacts and Recents: a switch at the top of the sidebar */
+.tabs{position:static;flex:none;gap:3px;margin:14px 6px 0;padding:3px;border:0;border-radius:14px;background:var(--button)}
+.tab{max-width:none;height:38px;flex-direction:row;gap:8px;border-radius:11px;font-size:14px}.tab::before{width:19px;height:19px}
+.tab[aria-current]{background:var(--side);color:var(--ink);font-weight:600}.tab[aria-current]::before{background:var(--accent)}
+.badge{position:static}
+.contacts-page:not(.signed-out) .account-shell{padding-bottom:0}
+.recents-bar{margin:12px 6px 0}.recents-bar .text{font-size:14px;margin:0}.segments{padding:3px;border-radius:12px}.segments button{min-height:32px;border-radius:9px;font-size:14px}
+.recents h2{margin:18px 12px 4px}
+.side-list .recent time{font-size:13px}.side-list .recent .contact-title p .icon{width:14px;height:14px}
+.recents-empty{padding:48px 18px}.recents-empty h3{font-size:18px}.recents-empty p{font-size:15px}
+.contacts-page #recentSheet{max-height:min(640px,calc(100vh - 80px))}
+
 /* Stage: the chosen contact */
 .stage{position:fixed;inset:0 0 0 var(--side-w);overflow:hidden;color:#fff;display:block!important;background:linear-gradient(rgba(8,14,30,.1) 45%,rgba(8,14,30,.8) 84%),#24344f url(/images/wide.webp) 60% 50%/cover}
 .signed-out .stage{display:none!important}

@@ -24,7 +24,13 @@ export class Room {
   constructor(ctx,env){this.ctx=ctx;this.env=env;this.failed=new Map()}
   async fetch(req){
     if(new URL(req.url).pathname==='/internal/finish'&&req.method==='POST'){
-      this.accountEnded=true;await this.ctx.storage?.put('ended',true);for(const p of this.occupied())this.evict(p,'ended');return new Response('OK');
+      // The reason lets a waiting caller see "Declined" or "No answer"; older apps only read the code.
+      const reason=(await req.json().catch(()=>({}))).reason;
+      this.accountEnded=true;await this.ctx.storage?.put('ended',true);for(const p of this.occupied())this.evict(p,'ended',reason);return new Response('OK');
+    }
+    if(new URL(req.url).pathname==='/internal/live'&&req.method==='POST'){
+      const now=Date.now();
+      return Response.json({users:[...new Set(this.occupied().map(p=>p.deserializeAttachment()).filter(a=>a.principal&&now-a.lastSeen<=LEASE_MS).map(a=>a.principal))]});
     }
     if(req.headers.get('Upgrade')?.toLowerCase()!=='websocket') return new Response('WebSocket required',{status:426});
     const roomId=deviceIdOf(new URL(req.url).pathname.slice('/socket/'.length));
@@ -60,8 +66,15 @@ export class Room {
       }
     }
   }
-  evict(s,code){
-    this.send(s,{type:'error',code});this.detach(s);
+  account(path,room,more={}){return this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('directory')).fetch('https://internal/internal/'+path,{method:'POST',body:JSON.stringify({room,...more})})}
+  // Recents counts from the first moment both people could hear each other.
+  async connected(room){
+    if(this.reported)return;
+    this.reported=true;
+    try{if(await this.ctx.storage?.get('connected'))return;await this.account('connected',room);await this.ctx.storage?.put('connected',true)}catch{this.reported=false}
+  }
+  evict(s,code,reason){
+    this.send(s,typeof reason==='string'?{type:'error',code,reason}:{type:'error',code});this.detach(s);
     try{s.close(code==='replaced'?4001:4002,code)}catch{}
   }
   async ice(mode){
@@ -90,7 +103,7 @@ export class Room {
         if(m.type!=='join'||!deviceId||typeof m.accountToken!=='string')return this.reject(s,'account');
         const verified=await this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('directory')).fetch('https://internal/internal/authorize',{method:'POST',body:JSON.stringify({room:a.roomId,token:m.accountToken,deviceId})});
         if(s.deserializeAttachment()?.state!=='new')return;
-        if(!verified.ok)return this.reject(s,'account');
+        if(!verified.ok)return this.reject(s,verified.status===409?'deviceBusy':'account');
         const account=await verified.json();if(s.deserializeAttachment()?.state!=='new')return;
         if(this.accountEnded)return this.reject(s,'ended');
         principal=account.userId;deviceId=account.deviceId;
@@ -165,7 +178,7 @@ export class Room {
       if(a.roomId){
         this.accountEnded=true;await this.ctx.storage?.put('ended',true);
         for(const p of this.occupied())this.evict(p,'ended');
-        await this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName('directory')).fetch('https://internal/internal/finish',{method:'POST',body:JSON.stringify({room:a.roomId})});
+        await this.account('finish',a.roomId);
       }
       return;
     }
@@ -184,8 +197,14 @@ export class Room {
     }
     if((['offer','answer','ice'].includes(m.type)||(m.type==='media'&&typeof m.camera==='boolean'))&&a.pair&&m.pair===a.pair){
       for(const p of this.peers())if(p!==s&&p.deserializeAttachment()?.pair===a.pair)this.send(p,m);
+      // Every app announces its camera state as soon as audio and video connect.
+      if(m.type==='media'&&a.roomId)await this.connected(a.roomId);
     }
   }
-  webSocketClose(s){this.detach(s);try{s.close()}catch{}}
-  webSocketError(s){this.webSocketClose(s)}
+  async webSocketClose(s){
+    const a=s.deserializeAttachment();
+    this.detach(s);try{s.close()}catch{}
+    if(a?.roomId&&a.state==='ready'&&!this.accountEnded)await this.account('idle',a.roomId,{empty:!this.occupied(s).length}).catch(()=>{});
+  }
+  webSocketError(s){return this.webSocketClose(s)}
 }

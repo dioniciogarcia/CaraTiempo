@@ -16,11 +16,13 @@ internal data class CallLaunch(val credential:String,val video:Boolean,val room:
 internal class AccountError(message:String,val status:Int):Exception(message)
 internal object AccountApi {
     private val client=OkHttpClient.Builder().callTimeout(20,TimeUnit.SECONDS).followRedirects(false).build()
-    suspend fun request(path:String,token:String="",body:JSONObject?=null):JSONObject=withContext(Dispatchers.IO){
+    /** For questions asked while a phone is about to ring: a late answer is as good as none. */
+    private val quick by lazy{client.newBuilder().callTimeout(5,TimeUnit.SECONDS).build()}
+    suspend fun request(path:String,token:String="",body:JSONObject?=null,hurry:Boolean=false):JSONObject=withContext(Dispatchers.IO){
         val r=Request.Builder().url(BASE+"/api/"+path)
         if(token.isNotEmpty())r.header("Authorization","Bearer "+token)
         if(body!=null)r.post(body.toString().toRequestBody("application/json".toMediaType()))
-        client.newCall(r.build()).execute().use{
+        (if(hurry)quick else client).newCall(r.build()).execute().use{
             val raw=it.body?.string().orEmpty()
             val data=runCatching{JSONObject(raw)}.getOrNull()
             if(!it.isSuccessful)throw AccountError(data?.optString("error")?.takeIf{m->m.isNotBlank()}?:"Account server unavailable (HTTP ${it.code})",it.code)

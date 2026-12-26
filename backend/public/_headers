@@ -61,3 +61,5 @@
 
 /av-sync.js
   Cache-Control: no-cache
+/recents.js
+  Cache-Control: no-cache

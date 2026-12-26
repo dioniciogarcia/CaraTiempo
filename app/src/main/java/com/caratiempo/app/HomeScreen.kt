@@ -21,7 +21,6 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.Call
-import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Search
@@ -141,25 +140,6 @@ import androidx.compose.ui.unit.sp
 @Composable internal fun Night(scrim:Float){
     Image(painterResource(R.drawable.bg_night),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
     Box(Modifier.fillMaxSize().background(Color(0xFF080E1E).copy(alpha=scrim)))
-}
-
-@Composable internal fun IncomingScreen(call:Ringing,onJoin:()->Unit,onDecline:()->Unit){
-    val name=displayName(call.username)
-    BoxWithConstraints(Modifier.fillMaxSize()){
-        val compact=maxHeight<480.dp
-        Night(.3f)
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(top=if(compact)10.dp else 34.dp,bottom=if(compact)10.dp else 34.dp),horizontalAlignment=Alignment.CenterHorizontally){
-            Label(name,40.sp,FontWeight.Bold,Color.White,lines=1,modifier=Modifier.padding(horizontal=24.dp).semantics{heading()})
-            Label(if(call.video)"CaraTiempo video call" else "CaraTiempo voice call",18.sp,color=Color(0xFFE6EEFA))
-            Spacer(Modifier.weight(.8f))
-            if(!compact)InitialAvatar(name,168.dp,Color.White.copy(alpha=.18f),Color.White)
-            Spacer(Modifier.weight(1.4f))
-            Row(Modifier.widthIn(max=360.dp).fillMaxWidth().padding(horizontal=44.dp),horizontalArrangement=Arrangement.SpaceBetween){
-                CallButton(Icons.Rounded.CallEnd,"Decline",EndRed,Color.White,80.dp,36.dp,onClick=onDecline)
-                CallButton(if(call.video)Icons.Rounded.Videocam else Icons.Rounded.Call,"Join",Blue,Color.White,80.dp,36.dp,onClick=onJoin)
-            }
-        }
-    }
 }
 
 @Composable internal fun SignInScreen(busy:Boolean,message:String,onSubmit:(String,String,Boolean)->Unit,onModeChange:()->Unit,onLink:()->Unit,onSettings:()->Unit){

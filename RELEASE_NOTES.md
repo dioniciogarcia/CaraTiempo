@@ -1,5 +1,6 @@
-# 0.3.1
-- A new update screen with a progress bar and time left
-- The app tells you when a new version is ready
-- Downloads continue where they stopped if the connection drops
-- Smaller downloads
+# 0.3.8
+- Calls ring like real phone calls, even over the lock screen
+- Accept or Decline from the notification
+- Uses your phone's own ringtone, vibration and Do Not Disturb
+- New Recents tab with your call history on all your devices
+- Practice call in Settings to try it out

@@ -7,17 +7,15 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.view.WindowInsets
-import android.view.WindowInsetsController
-import android.view.WindowManager
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -28,14 +26,19 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
-class MainActivity:ComponentActivity(){
-    private var pending:CallLaunch?=null
+class MainActivity:CallHost(){
+    companion object{const val RECENTS="com.caratiempo.app.RECENTS"}
+    private val problem=mutableStateOf("")
+    /** Set when a missed-call notification opened the app. */
+    private val openRecents=mutableStateOf(false)
+    override fun report(message:String){problem.value=message}
+    override fun onStart(){super.onStart();IncomingCalls.setAppVisible(this,true)}
+    override fun onStop(){IncomingCalls.setAppVisible(this,false);super.onStop()}
     private val notificationPermission=registerForActivityResult(ActivityResultContracts.RequestPermission()){
         CallNotifications.changed.value++
     }
@@ -44,44 +47,16 @@ class MainActivity:ComponentActivity(){
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }else runCatching{startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))}
     }
+    private fun openFullScreenSettings(){
+        if(Build.VERSION.SDK_INT<34)return
+        runCatching{startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,Uri.parse("package:$packageName")))}
+            .onFailure{runCatching{startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))}}
+    }
     override fun onNewIntent(intent:Intent){
         super.onNewIntent(intent)
         setIntent(intent)
+        if(intent.action==RECENTS)openRecents.value=true
         CallNotifications.changed.value++
-    }
-    private val permissions=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){
-        val p=pending;pending=null
-        if(p!=null&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED){
-            launchCall(p)
-        }else {
-            Calls.update{it.copy(status="Microphone permission is required")}
-            if(p!=null&&p.room.isNotEmpty())lifecycleScope.launch{
-                runCatching{AccountApi.request("calls/end",p.credential,org.json.JSONObject().put("id",p.room))}
-            }
-        }
-    }
-    private fun launchCall(call:CallLaunch){
-        startForegroundService(Intent(this,CallService::class.java).putExtra("password",call.credential).putExtra("video",call.video).putExtra("room",call.room).putExtra("name",call.name))
-    }
-    private fun start(call:CallLaunch){
-        pending=call
-        val needed=mutableListOf(Manifest.permission.RECORD_AUDIO,Manifest.permission.CAMERA,Manifest.permission.BLUETOOTH_CONNECT)
-        if(Build.VERSION.SDK_INT>=33)needed.add(Manifest.permission.POST_NOTIFICATIONS)
-        val missing=needed.filter{checkSelfPermission(it)!=PackageManager.PERMISSION_GRANTED}
-        if(missing.isEmpty()){pending=null;launchCall(call)}
-        else permissions.launch(missing.toTypedArray())
-    }
-    private fun applyCallWindow(active:Boolean){
-        if(active){
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            window.insetsController?.apply{
-                systemBarsBehavior=WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                hide(WindowInsets.Type.systemBars())
-            }
-        }else{
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            window.insetsController?.show(WindowInsets.Type.systemBars())
-        }
     }
     override fun onWindowFocusChanged(hasFocus:Boolean){
         super.onWindowFocusChanged(hasFocus)
@@ -97,6 +72,7 @@ class MainActivity:ComponentActivity(){
             isAppearanceLightNavigationBars=false
         }
         CallNotifications.channels(this)
+        if(savedInstanceState==null&&intent.action==RECENTS)openRecents.value=true
         setContent{
             CaraTheme{
                 val state by Calls.state.collectAsStateWithLifecycle()
@@ -157,7 +133,22 @@ class MainActivity:ComponentActivity(){
                 var selected by remember{mutableStateOf<Person?>(null)}
                 var removing by remember{mutableStateOf<Person?>(null)}
                 var roomPassword by remember{mutableStateOf(SecretStore.read(this@MainActivity))}
-                val ringing=account.incoming.firstOrNull()
+                val incoming by IncomingCalls.current.collectAsStateWithLifecycle()
+                val ringing=answering?:incoming
+                val recents=account.recents
+                var recentsOpen by rememberSaveable{mutableStateOf(false)}
+                var entry by remember{mutableStateOf<CallGroup?>(null)}
+                var clearing by remember{mutableStateOf(false)}
+                var fullScreen by remember{mutableStateOf(CallNotifications.fullScreenAllowed(this@MainActivity))}
+                LaunchedEffect(openRecents.value){if(openRecents.value){openRecents.value=false;recentsOpen=true;settings=false;updating=false;sheet=Sheet.NONE}}
+                LaunchedEffect(problem.value){if(problem.value.isNotEmpty()){account.message=problem.value;problem.value=""}}
+                LaunchedEffect(owner){owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){fullScreen=CallNotifications.fullScreenAllowed(this@MainActivity)}}
+                LaunchedEffect(account.token){if(account.token.isEmpty()){recentsOpen=false;entry=null;clearing=false}}
+                // Fetches only when Recents is open and something actually changed.
+                LaunchedEffect(recentsOpen,recents.revision,account.token,state.active){if(recentsOpen&&account.token.isNotEmpty()&&!state.active)recents.load()}
+                LaunchedEffect(recentsOpen,recents.missed,state.active,settings,owner){
+                    if(recentsOpen&&!settings&&!state.active)owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){CallNotifications.hideMissed(this@MainActivity);if(recents.missed>0)recents.seen()}
+                }
                 val signedOut=account.token.isEmpty()
                 DisposableEffect(state.active){
                     applyCallWindow(state.active)
@@ -169,7 +160,7 @@ class MainActivity:ComponentActivity(){
                 LaunchedEffect(account.token,state.active,owner){
                     if(!state.active)owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED){account.poll()}
                 }
-                LaunchedEffect(state.active){if(state.active){sheet=Sheet.NONE;removing=null;settings=false;updating=false;microphoneTest=false}}
+                LaunchedEffect(state.active){if(state.active){answering=null;sheet=Sheet.NONE;removing=null;entry=null;clearing=false;settings=false;updating=false;microphoneTest=false}}
                 LaunchedEffect(state.active,owner){
                     if(!state.active)owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){Updates.resumed(this@MainActivity);Updates.checkQuietly(this@MainActivity)}
                 }
@@ -181,7 +172,7 @@ class MainActivity:ComponentActivity(){
                 }
                 LaunchedEffect(question){question?.let{Updates.question.value=null;runCatching{startActivity(it)}}}
                 LaunchedEffect(Unit){if(Updates.justUpdated(this@MainActivity))account.message="CaraTiempo is updated to ${BuildConfig.VERSION_NAME}."}
-                LaunchedEffect(ringing){if(ringing!=null){sheet=Sheet.NONE;removing=null;microphoneTest=false}}
+                LaunchedEffect(ringing){if(ringing!=null){sheet=Sheet.NONE;removing=null;entry=null;clearing=false;microphoneTest=false}}
                 LaunchedEffect(settings,account.token){
                     if(settings&&account.token.isNotEmpty()){while(account.busy)delay(100);account.loadDevices()}
                 }
@@ -203,21 +194,8 @@ class MainActivity:ComponentActivity(){
                 }
                 Surface(modifier=Modifier.fillMaxSize(),color=LocalPalette.current.background){
                     when{
-                        state.active->{
-                            val remote=state.remote.takeIf{state.remoteCamera}
-                            val local=state.local.takeIf{state.camera}
-                            CallScreen(state,account.wasAnswered(state.contact.id),remote!=null,local!=null,CallActions(
-                                mute={Calls.engine?.mute()},route={Calls.engine?.route(it)},
-                                camera={
-                                    if(checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED)Calls.engine?.toggleCamera()
-                                    else Calls.update{it.copy(status="Enable camera permission before your next call")}
-                                },
-                                flip={Calls.engine?.flip()},invite={Calls.engine?.invite()},
-                                end={startService(Intent(this@MainActivity,CallService::class.java).setAction("end"))}),
-                                remoteVideo={fill->remote?.let{FullVideo(it,mirror=false,fill=fill)}},
-                                localVideo={small->local?.let{if(small)SmallVideo(it,state.cameraFront) else FullVideo(it,mirror=state.cameraFront,fill=true)}})
-                        }
-                        ringing!=null->IncomingScreen(ringing,onJoin={account.join(ringing){start(it)}},onDecline={account.decline(ringing)})
+                        state.active->ActiveCall(state)
+                        ringing!=null->IncomingScreen(ringing,answering!=null,onAccept={answer(ringing)},onDecline={decline(ringing)})
                         updating->{
                             BackHandler{updating=false}
                             UpdateScreen(update,BuildConfig.VERSION_NAME,!Preferences.wifi(this@MainActivity),UpdateActions(
@@ -235,7 +213,7 @@ class MainActivity:ComponentActivity(){
                                 onSignOut={account.signOut()},onRemoveDevice={account.removeDevice(it)},
                                 onQuality={onWifi,q->Preferences.setQuality(this@MainActivity,onWifi,q);if(onWifi)wifi=q else mobile=q},
                                 onForgetRoom={SecretStore.clear(this@MainActivity);roomPassword=""},onMicTest={microphoneTest=true},systemEcho=systemEcho,onSystemEcho={Preferences.setSystemEcho(this@MainActivity,it);systemEcho=it},
-                                notifications={if(account.token.isNotEmpty())SettingRow(androidx.compose.material.icons.Icons.Outlined.Notifications,"Call notifications",notificationStatus,false){
+                                notifications={if(account.token.isNotEmpty()){SettingRow(androidx.compose.material.icons.Icons.Outlined.Notifications,"Call notifications",notificationStatus,true){
                                     TextAction(if(testingNotifications)"Testing…" else if(registered)"Test" else "Enable",enabled=!testingNotifications,onClick={
                                         if(registered)scope.launch{
                                             val started=System.currentTimeMillis();testStarted=started;testingNotifications=true
@@ -253,12 +231,23 @@ class MainActivity:ComponentActivity(){
                                         }else if(!CallNotifications.allowed(this@MainActivity))enableNotifications()
                                         else {registered=false;CallNotifications.changed.value++}
                                     })
+                                }
+                                SettingRow(androidx.compose.material.icons.Icons.Outlined.Lock,"Full-screen calls",if(fullScreen)"On. Calls open over the lock screen" else "Off. Calls show as a notification",true){
+                                    if(!fullScreen)TextAction("Allow",onClick={openFullScreenSettings()})
+                                }
+                                SettingRow(androidx.compose.material.icons.Icons.Rounded.Call,"Practice call","Rings in 5 seconds. Lock your phone to see it there",false){
+                                    TextAction("Try",onClick={IncomingCalls.simulate(this@MainActivity);account.message="A practice call will ring in 5 seconds. Lock your phone now to see it on the lock screen."})
+                                }
                                 }}){UpdateRow(update,BuildConfig.VERSION_NAME,openUpdate)}
                         }
                         signedOut->SignInScreen(account.busy,notice,onSubmit={name,password,create->account.signIn(name,password,create){}},onModeChange=dismiss,onLink={sheet=Sheet.LINK},onSettings={settings=true})
-                        else->HomeScreen(account.username,account.people,if(sheet==Sheet.ADD)"" else notice,account.busy,dismiss,onSettings={settings=true},onLink={sheet=Sheet.LINK},
+                        else->HomeTabs(recentsOpen,recents.missed,{recentsOpen=it}){if(recentsOpen){
+                            BackHandler{recentsOpen=false}
+                            RecentsScreen(recents,account.username,if(entry==null)notice else "",dismiss,account.people.filter{it.status=="accepted"}.map{it.id}.toSet(),!account.busy,
+                                onSettings={settings=true},onOpen={entry=it},onClear={clearing=true},onCall={group,video->account.call(group.person,video){start(it)}})
+                        }else HomeScreen(account.username,account.people,if(sheet==Sheet.ADD)"" else notice,account.busy,dismiss,onSettings={settings=true},onLink={sheet=Sheet.LINK},
                             onAdd={account.clearSearch();sheet=Sheet.ADD},onCall={person,video->account.call(person,video){start(it)}},update={UpdateBanner(update,openUpdate)},
-                            onRespond={person,accept->account.respond(person,accept)},onOpen={selected=it;sheet=Sheet.CONTACT})
+                            onRespond={person,accept->account.respond(person,accept)},onOpen={selected=it;sheet=Sheet.CONTACT})}
                     }
                 }
                 if(sheet!=Sheet.NONE)ModalBottomSheet(onDismissRequest={sheet=Sheet.NONE},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),dragHandle=null,
@@ -272,6 +261,17 @@ class MainActivity:ComponentActivity(){
                         ContactSheet(person,{sheet=Sheet.NONE},{video->sheet=Sheet.NONE;account.call(person,video){start(it)}}){sheet=Sheet.NONE;removing=person}
                     }else AddSheet(account.results,account.message,account.busy,{account.clearSearch();sheet=Sheet.NONE},{account.search(it)},{account.addFriend(it)})
                 }
+                entry?.let{group->
+                    ModalBottomSheet(onDismissRequest={entry=null},sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),dragHandle=null,
+                        shape=RoundedCornerShape(topStart=36.dp,topEnd=36.dp),containerColor=if(dark)Color(0xFF162136) else Color.White,contentColor=LocalPalette.current.ink){
+                        RecentSheet(group,account.people.any{it.id==group.person.id&&it.status=="accepted"},{entry=null},
+                            onCall={video->entry=null;account.call(group.person,video){start(it)}},
+                            onDelete={calls->recents.delete(calls);entry=group.without(calls)})
+                    }
+                }
+                if(clearing)AlertDialog(onDismissRequest={clearing=false},title={Text("Clear all recents?")},text={Text("This removes your call history on all your devices. The other person keeps theirs.")},
+                    confirmButton={TextAction("Clear",LocalPalette.current.danger){clearing=false;recents.clear()}},
+                    dismissButton={TextAction("Cancel"){clearing=false}})
                 removing?.let{person->
                     AlertDialog(onDismissRequest={removing=null},title={Text("Remove ${displayName(person.username)}?")},text={Text("You won't be able to call each other until one of you sends a new request.")},
                         confirmButton={TextAction("Remove",LocalPalette.current.danger){removing=null;account.respond(person,false)}},

@@ -34,7 +34,8 @@ strings.en.inviteInvalid='This invitation has expired or is already used. Ask fo
 strings.en.accountInvalid='Call unavailable or account expired. Return to Contacts.';strings.es.accountInvalid='Llamada no disponible. Regresa a Contactos.';
 if(accountCall){strings.en.room='Contact call';strings.es.room='Llamada de contacto';strings.en.join='Join';strings.es.join='Entrar';strings.en.leave='End';strings.es.leave='Finalizar';}
 strings.en.callEnded='Call ended.';strings.es.callEnded='Llamada finalizada.';
-strings.en.deviceBusy='Already in this call on another device.';strings.es.deviceBusy='Ya estás en esta llamada en otro dispositivo.';
+Object.assign(strings.en,{callDeclined:'Call declined.',noAnswer:'No answer.',callFailed:'The call could not connect.'});Object.assign(strings.es,{callDeclined:'Llamada rechazada.',noAnswer:'Sin respuesta.',callFailed:'La llamada no se pudo conectar.'});
+strings.en.deviceBusy='Answered on another device.';strings.es.deviceBusy='Contestada en otro dispositivo.';
 Object.assign(strings.en,{floating:'Small floating window',showContacts:'Show contacts',hideContacts:'Hide contacts',micTestLink:'Test your microphone',back:'Back to Contacts',close:'Close',settingsShort:'Settings',details:'Call details',sound:'Sound',fit:'Show the whole video',fill:'Fill the screen',cameraPrompt:'Turn on camera',theme:'Appearance',themeSystem:'Same as phone',themeLight:'Light',themeDark:'Dark',language:'Language',videoTitle:'Video',audioTitle:'Audio',micTitle:'Microphone',connectionTitle:'Connection',minimum:'Lowest',maximum:'Highest',invited:'You’re invited',cancel:'Cancel',voiceCall:'CaraTiempo voice call',videoCall:'CaraTiempo video call'});
 Object.assign(strings.es,{floating:'Ventana flotante pequeña',showContacts:'Mostrar contactos',hideContacts:'Ocultar contactos',micTestLink:'Prueba tu micrófono',back:'Volver a Contactos',close:'Cerrar',settingsShort:'Ajustes',details:'Detalles de la llamada',sound:'Sonido',fit:'Ver el video completo',fill:'Llenar la pantalla',cameraPrompt:'Activar cámara',theme:'Apariencia',themeSystem:'Igual que el teléfono',themeLight:'Claro',themeDark:'Oscuro',language:'Idioma',videoTitle:'Video',audioTitle:'Audio',micTitle:'Micrófono',connectionTitle:'Conexión',minimum:'Mínimo',maximum:'Máximo',invited:'Te invitaron',cancel:'Cancelar',voiceCall:'Llamada de voz de CaraTiempo',videoCall:'Videollamada de CaraTiempo'});
 if(accountCall){
@@ -112,7 +113,7 @@ function syncView(){
  d.phase=active?'active':joining?'joining':'idle';d.state=state;d.kind=accountCall?'contact':invite?'invite':'room';
  d.auto=String(autoJoin);d.connected=String(connected);d.muted=String(muted);d.wants=callContext?.video?'video':'voice';
  d.remote=String(active&&!!remoteVideoTrack);d.local=String(!!videoTrack&&!previewHidden);
- d.problem=String(!active&&!joining&&!['idleMsg','left','callEnded'].includes(message));
+ d.problem=String(!active&&!joining&&!['idleMsg','left','callEnded','callDeclined','noAnswer'].includes(message));
  $('cameraPrompt').hidden=!(accountCall&&callContext?.video&&connected&&!videoTrack&&!videoBusy&&!cameraUsed);
  $('orbLetter').textContent=accountCall&&callContext?callContext.name.charAt(0).toUpperCase():'';
 }
@@ -329,7 +330,7 @@ async function makePeer(m){
 async function setLocalPreferred(p,desc){try{await p.setLocalDescription(opusSDP(desc,opusOptions()))}catch{await p.setLocalDescription(desc)}}
 function opusOptions(){return {bitrate:config.opusRate,stereo:config.channels===2,lowLatency:!videoLocked&&config.preset==='latency'}}
 async function handle(m){
- if(m.type==='error'){if(['invite','inviteEnded'].includes(m.code)){try{sessionStorage.removeItem('vr.invite')}catch{}invite='';$('passwordFields').hidden=false;$('password').required=true;$('inviteHint').hidden=true;}leave(({password:'passwordError',full:'full',rate:'rate',relay:'relayError',conflict:'conflict',replaced:'replaced',expired:'expired',invite:'inviteInvalid',inviteEnded:'inviteInvalid',account:'accountInvalid',ended:'callEnded',deviceBusy:'deviceBusy'})[m.code]||'joinError');return}
+ if(m.type==='error'){if(['invite','inviteEnded'].includes(m.code)){try{sessionStorage.removeItem('vr.invite')}catch{}invite='';$('passwordFields').hidden=false;$('password').required=true;$('inviteHint').hidden=true;}leave(({password:'passwordError',full:'full',rate:'rate',relay:'relayError',conflict:'conflict',replaced:'replaced',expired:'expired',invite:'inviteInvalid',inviteEnded:'inviteInvalid',account:'accountInvalid',ended:({declined:'callDeclined',missed:'noAnswer',failed:'callFailed'})[m.reason]||'callEnded',deviceBusy:'deviceBusy'})[m.code]||'joinError');return}
  if(m.type==='pong'){lastPong=Date.now();return}
  if(m.type==='joined'){
  clearTimeout(joinTimer);attempt=0;lastPong=Date.now();servers=[m.iceServers].flat();relayAvailable=!!m.relay;

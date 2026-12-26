@@ -5,11 +5,16 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Person
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.drawable.Icon
 import android.media.AudioAttributes
-import android.media.RingtoneManager
 import android.os.Build
 import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
@@ -17,30 +22,36 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.runBlocking
 import java.security.MessageDigest
 import java.util.UUID
 import org.json.JSONObject
 
 internal object CallNotifications {
-    const val CHANNEL="incoming_calls"
+    // Android never lets an app change a channel's sound or vibration later, so ringing calls have their own.
+    const val CHANNEL="ringing_calls"
+    private const val OLD_CHANNEL="incoming_calls"
     private const val MISSED="missed_calls"
     private const val ID=72
     val changed=MutableStateFlow(0L)
     // In-process receipt proves the SDK delivered the test independently of the system banner.
     val testReceipt=MutableStateFlow(0L)
-    private val terminal=LinkedHashSet<String>()
     private fun manager(c:Context)=c.getSystemService(NotificationManager::class.java)
     fun configured(c:Context)=FirebaseApp.getApps(c).isNotEmpty()
     fun allowed(c:Context)=manager(c).areNotificationsEnabled() &&
         (Build.VERSION.SDK_INT<33||c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED) &&
         manager(c).getNotificationChannel(CHANNEL)?.importance!=NotificationManager.IMPORTANCE_NONE
     fun channels(c:Context){
-        val audio=AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build()
-        manager(c).createNotificationChannel(NotificationChannel(CHANNEL,"Incoming calls",NotificationManager.IMPORTANCE_HIGH).apply{
-            description="Incoming CaraTiempo voice and video calls";enableVibration(true)
-            setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),audio)
-            lockscreenVisibility=Notification.VISIBILITY_PRIVATE
+        val audio=AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+        val old=manager(c).getNotificationChannel(OLD_CHANNEL)
+        // Someone who switched incoming calls off keeps them off.
+        val importance=if(old?.importance==NotificationManager.IMPORTANCE_NONE)NotificationManager.IMPORTANCE_NONE else NotificationManager.IMPORTANCE_HIGH
+        manager(c).createNotificationChannel(NotificationChannel(CHANNEL,"Incoming calls",importance).apply{
+            description="Rings with this phone's own ringtone until you answer";enableVibration(true);vibrationPattern=Ringer.PATTERN
+            setSound(android.provider.Settings.System.DEFAULT_RINGTONE_URI,audio)
+            lockscreenVisibility=Notification.VISIBILITY_PUBLIC
         })
+        if(old!=null)manager(c).deleteNotificationChannel(OLD_CHANNEL)
         manager(c).createNotificationChannel(NotificationChannel(MISSED,"Missed calls and tests",NotificationManager.IMPORTANCE_DEFAULT))
     }
     fun register(c:Context,onResult:(Result<String>)->Unit={}){
@@ -59,53 +70,102 @@ internal object CallNotifications {
         AccountApi.request("fcm/subscribe",credential,JSONObject().put("token",pushToken))
     }
     fun binding(session:String)=MessageDigest.getInstance("SHA-256").digest(session.toByteArray()).joinToString(""){"%02x".format(it.toInt() and 255)}
-    @Synchronized fun cancel(c:Context,id:String){
-        terminal.add(id)
-        while(terminal.size>128)terminal.remove(terminal.first())
-        manager(c).cancel(id,ID)
-        changed.update{it+1}
+    fun hide(c:Context,id:String){manager(c).cancel(id,ID)}
+    fun hideAll(c:Context){manager(c).activeNotifications.filter{it.id==ID}.forEach{manager(c).cancel(it.tag,ID)};changed.update{it+1}}
+    fun hideMissed(c:Context){manager(c).activeNotifications.filter{it.id==ID&&it.tag?.startsWith("missed:")==true}.forEach{manager(c).cancel(it.tag,ID)}}
+
+    /** Whether Android lets a call fill the lock screen. Always true before Android 14. */
+    fun fullScreenAllowed(c:Context)=Build.VERSION.SDK_INT<34||manager(c).canUseFullScreenIntent()
+
+    private fun avatar(name:String):Icon{
+        val size=160;val bitmap=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);val canvas=Canvas(bitmap)
+        val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=0xFF2A4372.toInt()}
+        canvas.drawCircle(size/2f,size/2f,size/2f,paint)
+        paint.apply{color=0xFFE3EEFF.toInt();textSize=size*.44f;textAlign=Paint.Align.CENTER;typeface=Typeface.DEFAULT_BOLD}
+        canvas.drawText(name.take(1).uppercase(),size/2f,size/2f-(paint.ascent()+paint.descent())/2,paint)
+        return Icon.createWithBitmap(bitmap)
     }
-    @Synchronized fun clear(c:Context){manager(c).activeNotifications.filter{it.id==ID}.forEach{manager(c).cancel(it.tag,ID)};terminal.clear();changed.update{it+1}}
-    @Synchronized fun receive(c:Context,data:Map<String,String>){
+    fun person(name:String)=Person.Builder().setName(name).setIcon(avatar(name)).setImportant(true).build()
+
+    /**
+     * Android decides how this looks: a full screen over the lock screen, or a banner with Accept and Decline while the
+     * phone is in use. FLAG_INSISTENT makes the system repeat the ringtone and vibration, even if this app is put to
+     * sleep, and stop the moment the notification is removed. Posting it again with `quiet` stops only the sound.
+     */
+    fun showIncoming(c:Context,call:Ringing,quiet:Boolean){
+        channels(c)
+        val left=call.until-System.currentTimeMillis()
+        if(!allowed(c)||left<=0)return
+        if(!quiet&&manager(c).activeNotifications.any{it.id==ID&&it.tag==call.id})return
+        val name=if(call.test)"Practice call" else displayName(call.username).ifBlank{"CaraTiempo"}
+        val flags=PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val open=PendingIntent.getActivity(c,1,IncomingCallActivity.intent(c,call,false),flags)
+        val accept=PendingIntent.getActivity(c,2,IncomingCallActivity.intent(c,call,true),flags)
+        val decline=PendingIntent.getBroadcast(c,3,IncomingCallActivity.fill(Intent(c,DeclineReceiver::class.java),call),flags)
+        val n=Notification.Builder(c,CHANNEL).setSmallIcon(R.drawable.voice_icon)
+            .setContentText(if(call.test)"Simulated call. No one is calling." else if(call.video)"Incoming video call" else "Incoming voice call")
+            .setStyle(Notification.CallStyle.forIncomingCall(person(name),decline,accept).setIsVideo(call.video))
+            .setCategory(Notification.CATEGORY_CALL).setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setContentIntent(open).setFullScreenIntent(open,true).setOngoing(true).setOnlyAlertOnce(quiet).setTimeoutAfter(left)
+            .setColor(0xFF1565E0.toInt())
+            // A lone member of a group that only alerts through its summary makes no sound at all.
+            .apply{if(quiet)setGroup("silenced").setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)}.build()
+        if(!quiet)n.flags=n.flags or Notification.FLAG_INSISTENT
+        runCatching{manager(c).notify(call.id,ID,n)}
+    }
+    private fun showMissed(c:Context,id:String,username:String,video:Boolean){
+        channels(c)
+        if(!allowed(c))return
+        val launch=Intent(c,MainActivity::class.java).setAction(MainActivity.RECENTS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val open=PendingIntent.getActivity(c,4,launch,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val name=displayName(username).ifBlank{"CaraTiempo"}
+        manager(c).notify("missed:$id",ID,Notification.Builder(c,MISSED).setSmallIcon(R.drawable.voice_icon).setLargeIcon(avatar(name))
+            .setContentTitle(name).setContentText(if(video)"Missed video call" else "Missed voice call").setCategory(Notification.CATEGORY_MISSED_CALL)
+            .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setOnlyAlertOnce(true).setContentIntent(open).build())
+    }
+    private fun showTest(c:Context){
+        channels(c)
+        if(!allowed(c))return
+        val open=PendingIntent.getActivity(c,5,Intent(c,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        manager(c).notify("test",ID,Notification.Builder(c,CHANNEL).setSmallIcon(R.drawable.voice_icon).setContentTitle("CaraTiempo").setContentText("Notifications are working")
+            .setCategory(Notification.CATEGORY_MESSAGE).setAutoCancel(true).setContentIntent(open).setTimeoutAfter(60_000).build())
+    }
+    /** Runs on the messaging thread, one message at a time. `sent` is when the server handed the message over. */
+    fun receive(c:Context,data:Map<String,String>,sent:Long=0){
         val session=SecretStore.read(c,"account_session")
         if(session.isEmpty()||data["binding"]!=binding(session))return
         val id=data["id"]?:return
         val type=data["type"]?:return
         if(type!="test"&&runCatching{UUID.fromString(id)}.isFailure)return
-        if(type=="cancel"){cancel(c,id);return}
-        if(type=="missed")cancel(c,id)
-        if(type=="call"&&(id in terminal||Calls.state.value.active))return
-        if(type !in setOf("call","missed","test"))return
-        if(type=="test")testReceipt.value=System.currentTimeMillis()
-        changed.update{it+1}
-        channels(c)
-        if(!allowed(c))return
-        if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return
         val name=data["name"].orEmpty().take(24)
-        val call=type=="call"
         val video=data["video"]=="true"
-        val launch=Intent(c,MainActivity::class.java).setAction("com.caratiempo.app.OPEN_ALERT").addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .setData(android.net.Uri.parse("caratiempo://alert/"+id))
-        val open=PendingIntent.getActivity(c,0,launch,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val text=when(type){"call"->if(video)"Incoming video call" else "Incoming voice call";"missed"->"Missed call";else->"Notifications are working"}
-        val n=Notification.Builder(c,if(call||type=="test")CHANNEL else MISSED)
-            .setSmallIcon(R.drawable.voice_icon).setContentTitle(if(type=="test")"CaraTiempo" else name.ifBlank{"CaraTiempo"})
-            .setContentText(text).setCategory(if(call)Notification.CATEGORY_CALL else Notification.CATEGORY_MESSAGE)
-            .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(open)
-        if(type=="test")n.setTimeoutAfter(60_000)
-        if(call)n.setTimeoutAfter(30_000).setOnlyAlertOnce(true).addAction(Notification.Action.Builder(android.R.drawable.ic_menu_call,"Open call",open).build())
-        manager(c).notify(if(type=="missed")"missed:"+id else id,ID,n.build())
+        when(type){
+            // Remembered even if the call itself has not arrived yet, so it stays quiet when it does.
+            "cancel"->IncomingCalls.end(c,id)
+            "missed"->{IncomingCalls.end(c,id);showMissed(c,id,name,video)}
+            "test"->{testReceipt.value=System.currentTimeMillis();showTest(c)}
+            "call"->{
+                if(IncomingCalls.closed(c,id)||Calls.state.value.active)return
+                val check=runBlocking{IncomingCalls.check(session,id)}
+                val now=System.currentTimeMillis()
+                val call=RingRules.decide(Ringing(id,name,video),check,if(sent>0)now-sent else 0,now)
+                if(call!=null)IncomingCalls.ring(c,call)
+                else{IncomingCalls.end(c,id);if((check as? RingCheck.Over)?.missed==true)showMissed(c,id,name,video)}
+            }
+            else->return
+        }
+        changed.update{it+1}
     }
 }
 
 class CaraMessagingService:FirebaseMessagingService(){
-    override fun onMessageReceived(message:RemoteMessage){CallNotifications.receive(this,message.data)}
+    override fun onMessageReceived(message:RemoteMessage){CallNotifications.receive(applicationContext,message.data,message.sentTime)}
     override fun onNewToken(token:String){
         // The app also registers on every foreground resume, in case this process is
         // killed before the callback finishes. Never upload a token without a session.
         val credential=SecretStore.read(this,"account_session")
         if(credential.isNotEmpty()&&CallNotifications.allowed(this)){
-            runCatching{kotlinx.coroutines.runBlocking{CallNotifications.subscribe(this@CaraMessagingService,credential,token)}}
+            runCatching{runBlocking{CallNotifications.subscribe(this@CaraMessagingService,credential,token)}}
         }
     }
 }
