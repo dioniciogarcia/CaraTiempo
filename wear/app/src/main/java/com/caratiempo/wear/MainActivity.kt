@@ -181,7 +181,13 @@ class MainActivity:ComponentActivity(){
                             val last=CallDiagnostics.report(this@MainActivity)
                             HomeScreen(account.contacts,account.loaded,account.busy,error.ifEmpty{account.message.ifEmpty{ended}},account.username,
                                 "Open the app to see incoming calls.\nVersion ${BuildConfig.VERSION_NAME}"+if(last.isEmpty())"" else "\nLast call: $last",
-                                {dial(Dial(account.token,it.name,contact=it.id))},{micTest=true},{account.signOut()})
+                                {dial(Dial(account.token,it.name,contact=it.id))},{micTest=true},{account.signOut()},account.continuation?.name.orEmpty()){
+                                    val taking=account.continuation
+                                    if(taking!=null)scope.launch{try{
+                                        AccountApi.request("calls/transfer",account.token,org.json.JSONObject().put("id",taking.id))
+                                        dial(Dial(account.token,taking.name,room=taking.id))
+                                    }catch(e:Exception){error=e.message?:"Transfer unavailable"}}
+                                }
                         }
                     }
                 }

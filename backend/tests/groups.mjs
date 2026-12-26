@@ -48,7 +48,20 @@ await send(aa,{type:'offer',to:b.id,from:e.id,sdp:{type:'offer',sdp:'test'}});
 assert.equal(bb.events.at(-1).from,a.id);assert.notEqual(cc.events.at(-1).type,'offer');
 await send(bb,{type:'connected',token:b.token,deviceId:b.deviceId});
 await send(aa,{type:'connected',token:a.token,deviceId:a.deviceId});
-await send(bb,{type:'leave',token:b.token,deviceId:b.deviceId});
+// A signed-in destination can prepare a transfer, but cannot steal someone else's seat.
+const otherDevice=bOther.deviceId=accounts.row('SELECT device_id FROM sessions WHERE user_id=? AND device_id<>?',b.id,b.deviceId).device_id;
+assert.equal((await req('/api/groups/continuation',undefined,bOther)).call.id,g.id);
+assert.equal((await req('/api/groups/transfer',{id:g.id},e)).code,403);
+assert.equal((await req('/api/groups/transfer',{id:g.id},bOther)).code,200);
+assert.equal((await req('/api/calls/status?id='+g.id,undefined,b)).mine,true);
+const moved=await join(bOther);
+assert.equal(moved.events[0].type,'joined');
+assert.equal(bb.events.at(-1).code,'transferred');
+assert.equal((await req('/api/calls/end',{id:g.id},b)).answered,true);
+assert.equal((await req('/api/calls/status?id='+g.id,undefined,bOther)).active,true);
+assert.equal((await join(b)).events[0].code,'account');
+await send(moved,{type:'leave',token:bOther.token,deviceId:otherDevice});
+
 assert.equal(aa.events.at(-1).type,'left');
 assert.equal((await req('/api/calls/status?id='+g.id,undefined,a)).active,true);
 assert.equal((await req('/api/calls/status?id='+g.id,undefined,b)).active,false);

@@ -92,11 +92,13 @@ class MainActivity:ComponentActivity(){
         var busy by remember{mutableStateOf(false)}
         var friends by remember{mutableStateOf(emptyList<JSONObject>())}
         var incoming by remember{mutableStateOf(emptyList<JSONObject>())}
+        var continuation by remember{mutableStateOf<JSONObject?>(null)}
         suspend fun refresh(credential:String){
             val me=AccountApi.request("me",credential).getString("username")
             val contacts=AccountApi.request("friends",credential).optJSONArray("friends").objects().filter{it.optString("status")=="accepted"}
             val calls=AccountApi.request("calls",credential).optJSONArray("calls").objects().filter{it.optInt("video")==0}
-            if(token==credential){username=me;friends=contacts;incoming=calls}
+            val active=runCatching{AccountApi.request("calls/continuation",credential).optJSONObject("call")}.getOrNull()
+            if(token==credential){username=me;friends=contacts;incoming=calls;continuation=active}
         }
         fun action(block:suspend ()->Unit){
             if(busy)return
@@ -118,7 +120,8 @@ class MainActivity:ComponentActivity(){
                     val credential=token
                     try{
                         val calls=AccountApi.request("calls",credential).optJSONArray("calls").objects().filter{it.optInt("video")==0}
-                        if(token==credential)incoming=calls
+                        val active=runCatching{AccountApi.request("calls/continuation",credential).optJSONObject("call")}.getOrNull()
+                        if(token==credential){incoming=calls;continuation=active}
                     }catch(e:CancellationException){throw e}catch(_:Exception){}
                 }
             }
@@ -157,6 +160,10 @@ class MainActivity:ComponentActivity(){
                         TvButton("Sign out",enabled=!busy){action{AccountApi.request("logout",token,JSONObject());SecretStore.clear(this@MainActivity,"account_session");token="";username="";friends=emptyList();incoming=emptyList()}}
                     }
                     Text("@"+username,color=Quiet,fontSize=16.sp)
+                    continuation?.takeIf{!it.optBoolean("video")}?.let{c->TvButton("Continue call on TV",Modifier.fillMaxWidth(),enabled=!busy,accent=true){action{
+                        AccountApi.request("calls/transfer",token,JSONObject().put("id",c.getString("id")))
+                        onCall(Dial(token,c.optString("displayName").ifBlank{c.optString("username")},room=c.getString("id")))
+                    }}}
                     if(incoming.isNotEmpty()){
                         Text("Incoming voice calls",fontSize=19.sp,color=Mint)
                         incoming.forEach{c->TvButton("Answer "+c.getString("username"),Modifier.fillMaxWidth(),enabled=!busy,accent=true){onCall(Dial(token,c.getString("username"),room=c.getString("id")))}}

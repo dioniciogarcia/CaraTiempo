@@ -62,6 +62,8 @@ export class Accounts {
       'CREATE INDEX IF NOT EXISTS missed_callee ON missed(callee,created)',
       // Which device took the call, when media first connected, and when the conversation was interrupted.
       "CREATE TABLE IF NOT EXISTS call_state (id TEXT PRIMARY KEY, device TEXT NOT NULL DEFAULT '', connected INTEGER NOT NULL DEFAULT 0, idle INTEGER NOT NULL DEFAULT 0, logged INTEGER NOT NULL DEFAULT 0)",
+      'CREATE TABLE IF NOT EXISTS call_devices (room TEXT NOT NULL,user_id TEXT NOT NULL,device TEXT NOT NULL,PRIMARY KEY(room,user_id))',
+      'CREATE TABLE IF NOT EXISTS call_handoffs (room TEXT NOT NULL,user_id TEXT NOT NULL,device TEXT NOT NULL,expires INTEGER NOT NULL,PRIMARY KEY(room,user_id))',
       'CREATE TABLE IF NOT EXISTS recovery_codes (user_id TEXT PRIMARY KEY, hash TEXT NOT NULL)',
       'CREATE TABLE IF NOT EXISTS account_profiles (user_id TEXT PRIMARY KEY, display_name TEXT NOT NULL)',
       'CREATE TABLE IF NOT EXISTS history_rev (user_id TEXT PRIMARY KEY, rev INTEGER NOT NULL)',
@@ -178,7 +180,7 @@ export class Accounts {
   finish(call,why,quiet=false){
     if(!call||call.ended)return false;
     const st=this.state(call.id),now=Date.now();
-    this.run('UPDATE calls SET ended=1 WHERE id=?',call.id);this.run('DELETE FROM push_jobs WHERE id=?',call.id);
+    this.run('UPDATE calls SET ended=1 WHERE id=?',call.id);this.run('DELETE FROM call_devices WHERE room=?',call.id);this.run('DELETE FROM call_handoffs WHERE room=?',call.id);this.run('DELETE FROM push_jobs WHERE id=?',call.id);
     if(call.accepted){const result=st.connected?'completed':'failed';this.record(call,result,result,st.idle||now)}
     else{
       this.record(call,why,why==='declined'?'declined':'missed',now);
@@ -286,12 +288,24 @@ export class Accounts {
       const s=await this.auth(body.token);if(!s||!uuid(body.room)||s.device_id!==body.deviceId)return error('Unauthorized',401);
       const room=this.row('SELECT * FROM calls WHERE id=? AND ended=0 AND expires>?',body.room,now);
       if(!room||![room.caller,room.callee].includes(s.user_id)||(room.callee===s.user_id&&!room.accepted&&room.created<=now-RING_LIFE))return error('Call unavailable',403);
+      const saved=this.row('SELECT device FROM call_devices WHERE room=? AND user_id=?',room.id,s.user_id)?.device;
+      const owner=saved||(room.callee===s.user_id?this.state(room.id).device:'');
+      let transferred=false;
+      if(owner&&owner!==s.device_id){
+        const reservation=this.row('SELECT 1 FROM call_handoffs WHERE room=? AND user_id=? AND device=? AND expires>?',room.id,s.user_id,s.device_id,now);
+        if(!reservation||!room.accepted)return error('Answered on another device',409);
+        if(room.video&&['wear','tv'].includes(s.platform))return error('This device supports voice calls only',403);
+        this.run('DELETE FROM call_handoffs WHERE room=? AND user_id=?',room.id,s.user_id);
+        if(room.callee===s.user_id)this.setState(room.id,'device',s.device_id);
+        transferred=true;
+      }
       if(room.callee===s.user_id){
         if(!this.claim(room,s.device_id))return error('Answered on another device',409);
         this.run('DELETE FROM push_jobs WHERE id=?',room.id);
       }
+      this.run('INSERT OR REPLACE INTO call_devices VALUES(?,?,?)',room.id,s.user_id,s.device_id);
       if(this.state(room.id).idle)this.setState(room.id,'idle',0);
-      return json({userId:s.user_id,deviceId:s.device_id});
+      return json({userId:s.user_id,deviceId:s.device_id,transferred});
     }
     if(path==='/internal/finish'&&method==='POST'){
       // Only someone inside the call can finish it, so if nobody accepted, the caller gave up.
@@ -508,13 +522,26 @@ export class Accounts {
         // Lets an open app notice new history without asking for it again and again.
         history:this.rev(id),missed:this.row('SELECT COUNT(*) AS n FROM missed WHERE callee=?',id).n+(new URL(req.url).searchParams.get('groups')==='1'?this.groups.missed(id):0)});
     }
+    if(path==='/api/calls/continuation'&&method==='GET'){
+      const found=this.row('SELECT c.* FROM calls c JOIN call_devices d ON d.room=c.id JOIN call_state st ON st.id=c.id WHERE d.user_id=? AND d.device<>? AND c.accepted=1 AND c.ended=0 AND c.expires>? AND st.connected>0 AND st.idle=0 ORDER BY c.created DESC LIMIT 1',id,s.device_id,now);
+      const can=found&&(!found.video||!['wear','tv'].includes(s.platform));
+      const peer=can?(found.caller===id?found.callee:found.caller):null;
+      return json({call:can?{id:found.id,video:!!found.video,group:false,username:this.row('SELECT username FROM users WHERE id=?',peer)?.username||'',displayName:this.profile(peer)}:null});
+    }
+    if(path==='/api/calls/transfer'&&method==='POST'){
+      const c=uuid(body.id)&&this.row('SELECT * FROM calls WHERE id=? AND accepted=1 AND ended=0 AND expires>?',body.id,now);
+      const owner=c&&this.row('SELECT device FROM call_devices WHERE room=? AND user_id=?',c.id,id)?.device;
+      if(!c||!owner||owner===s.device_id||!this.state(c.id).connected||this.state(c.id).idle||c.video&&['wear','tv'].includes(s.platform))return error('No compatible active call on another device',409);
+      this.run('INSERT OR REPLACE INTO call_handoffs VALUES(?,?,?,?)',c.id,id,s.device_id,now+120000);
+      return json({id:c.id,video:!!c.video,group:false});
+    }
     if(path==='/api/calls/status'&&method==='GET'){
       const callId=new URL(req.url).searchParams.get('id');
       if(!uuid(callId))return error('Invalid call');
       const room=this.row('SELECT * FROM calls WHERE id=?',callId);
       if(!room||![room.caller,room.callee].includes(id))return error('Call unavailable',404);
       const active=!room.ended&&room.expires>now&&(room.accepted===1||room.created>now-RING_LIFE),st=this.state(room.id);
-      return json({active,state:!active?'ended':st.connected?'connected':room.accepted?'accepted':'ringing',mine:!st.device||st.device===s.device_id||room.caller===id,
+      return json({active,state:!active?'ended':st.connected?'connected':room.accepted?'accepted':'ringing',mine:(!this.row('SELECT device FROM call_devices WHERE room=? AND user_id=?',room.id,id)?.device||this.row('SELECT device FROM call_devices WHERE room=? AND user_id=?',room.id,id)?.device===s.device_id)&&(!st.device||st.device===s.device_id||room.caller===id),
         video:!!room.video,incoming:room.callee===id,username:this.row('SELECT username FROM users WHERE id=?',room.caller===id?room.callee:room.caller)?.username||'',displayName:this.profile(room.caller===id?room.callee:room.caller),
         left:active&&!room.accepted?room.created+RING_LIFE-now:0,outcome:active?null:this.row('SELECT status FROM history WHERE user_id=? AND call_id=?',id,room.id)?.status||null});
     }
@@ -563,7 +590,8 @@ export class Accounts {
       if(!room||![room.caller,room.callee].includes(id))return error('Call unavailable',404);
       // Declining on a tablet a moment after answering on the phone must not hang up the phone.
       const st=this.state(room.id);
-      if(!room.ended&&room.accepted&&id===room.callee&&st.device&&st.device!==s.device_id)return json({ok:true,answered:true});
+      const owner=this.row('SELECT device FROM call_devices WHERE room=? AND user_id=?',room.id,id)?.device;
+      if(!room.ended&&room.accepted&&((owner&&owner!==s.device_id)||(id===room.callee&&st.device&&st.device!==s.device_id)))return json({ok:true,answered:true});
       this.finish(room,id===room.caller?'cancelled':'declined');
       await this.room(room.id,'finish',{reason:room.accepted?'ended':id===room.caller?'cancelled':'declined'});
       return json({ok:true});
