@@ -16,6 +16,14 @@ internal data class CallLaunch(val credential:String,val video:Boolean,val room:
 internal class AccountError(message:String,val status:Int):Exception(message)
 internal object AccountApi {
     private val client=OkHttpClient.Builder().callTimeout(20,TimeUnit.SECONDS).followRedirects(false).build()
+    /** A photo on a slow connection needs longer than a question. */
+    private val slow by lazy{client.newBuilder().callTimeout(60,TimeUnit.SECONDS).build()}
+    suspend fun photo(path:String,token:String):ByteArray=withContext(Dispatchers.IO){
+        slow.newCall(Request.Builder().url(BASE+"/api/"+path).header("Authorization","Bearer "+token).build()).execute().use{
+            if(!it.isSuccessful)throw AccountError("Photo unavailable",it.code)
+            it.body?.bytes()?:throw AccountError("Photo unavailable",502)
+        }
+    }
     suspend fun request(path:String,token:String="",body:JSONObject?=null):JSONObject=withContext(Dispatchers.IO){
         val r=Request.Builder().url(BASE+"/api/"+path)
         if(token.isNotEmpty())r.header("Authorization","Bearer "+token)

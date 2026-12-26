@@ -13,25 +13,25 @@ import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.SystemClock
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -165,19 +165,13 @@ private suspend fun playback(context:Context,route:Int,clip:Clip,onOutput:suspen
     }
 }
 
-@Composable private fun Modifier.tvFocus():Modifier{
-    var focused by remember{mutableStateOf(false)}
-    return onFocusChanged{focused=it.hasFocus}.border(2.dp,if(focused)Color.White else Color.Transparent,RoundedCornerShape(50))
-}
-
-@Composable internal fun MicTestScreen(onClose:()->Unit){
+@Composable internal fun MicTestPanel(){
     val context=LocalContext.current
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     val scope=rememberCoroutineScope()
     val audio=remember{context.getSystemService(AudioManager::class.java)}
     var routes by remember{mutableStateOf(TestRouting(audio).choices())}
     var selected by remember{mutableIntStateOf(-1)}
-    var expanded by remember{mutableStateOf(false)}
     var phase by remember{mutableStateOf("Ready")}
     var status by remember{mutableStateOf("Press Record and speak normally.")}
     var input by remember{mutableStateOf("Not tested")}
@@ -185,19 +179,12 @@ private suspend fun playback(context:Context,route:Int,clip:Clip,onOutput:suspen
     var level by remember{mutableFloatStateOf(0f)}
     var clip by remember{mutableStateOf<Clip?>(null)}
     var job by remember{mutableStateOf<Job?>(null)}
-    var closing by remember{mutableStateOf(false)}
     val busy=phase=="Recording"||phase=="Playing"
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){_->
         routes=TestRouting(audio).choices()
         status=if(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)
-            "Permission granted. Press Record to test." else "Microphone permission is required."
+            "The microphone is allowed. Press Record to test." else "Microphone permission is required."
     }
-    fun close(){
-        if(closing)return
-        closing=true
-        scope.launch{job?.cancelAndJoin();clip=null;onClose()}
-    }
-    BackHandler{close()}
     DisposableEffect(lifecycle){
         val observer=LifecycleEventObserver{_,event->
             if(event==Lifecycle.Event.ON_STOP){
@@ -208,7 +195,7 @@ private suspend fun playback(context:Context,route:Int,clip:Clip,onOutput:suspen
         onDispose{lifecycle.removeObserver(observer);job?.cancel();clip=null}
     }
     fun record(){
-        if(busy||closing||Calls.state.value.active)return
+        if(busy||Calls.state.value.active)return
         val needed=mutableListOf(Manifest.permission.RECORD_AUDIO)
         if(Build.VERSION.SDK_INT>=31)needed.add(Manifest.permission.BLUETOOTH_CONNECT)
         val missing=needed.filter{context.checkSelfPermission(it)!=PackageManager.PERMISSION_GRANTED}
@@ -227,7 +214,7 @@ private suspend fun playback(context:Context,route:Int,clip:Clip,onOutput:suspen
     }
     fun play(){
         val sample=clip?:return
-        if(busy||closing||Calls.state.value.active)return
+        if(busy||Calls.state.value.active)return
         phase="Playing";status="Playing your local sample."
         job=scope.launch{
             try{
@@ -237,29 +224,26 @@ private suspend fun playback(context:Context,route:Int,clip:Clip,onOutput:suspen
             finally{phase="Ready"}
         }
     }
-    val first=remember{FocusRequester()}
-    LaunchedEffect(Unit){runCatching{first.requestFocus()}}
-    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(42.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)){
-        Text("Microphone test",style=MaterialTheme.typography.titleLarge,textAlign=TextAlign.Center)
-        Text(status,style=MaterialTheme.typography.bodyMedium,textAlign=TextAlign.Center)
-        LinearProgressIndicator(progress={level},modifier=Modifier.fillMaxWidth().height(8.dp))
-        Text("Microphone: $input",style=MaterialTheme.typography.bodySmall,textAlign=TextAlign.Center)
-        if(output!="Not tested")Text("Output: $output",style=MaterialTheme.typography.bodySmall,textAlign=TextAlign.Center)
-        Box{
-            OutlinedButton(modifier=Modifier.tvFocus(),enabled=!busy&&!closing,onClick={routes=TestRouting(audio).choices();expanded=true}){
-                Text(routes.firstOrNull{it.id==selected}?.name?:"Automatic")
+    val focus=LocalFocus.current
+    fun stop(){job?.cancel();status="Test stopped.";clip=null;level=0f}
+    fun choose(id:Int){if(!busy){selected=id;clip=null;level=0f;input="Not tested";output="Not tested";status="Press Record and speak normally."}}
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=SafeY)){
+        Group(Modifier.fillMaxWidth()){
+            Label(status,17.sp,FontWeight.SemiBold,modifier=Modifier.padding(top=8.dp).semantics{liveRegion=LiveRegionMode.Polite})
+            Box(Modifier.padding(vertical=12.dp).fillMaxWidth().height(10.dp).clip(CircleShape).background(Quiet).semantics{contentDescription="Microphone level ${(level*100).toInt()} percent"}){
+                Box(Modifier.fillMaxHeight().fillMaxWidth(level.coerceIn(0f,1f)).clip(CircleShape).background(Sky))
             }
-            DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}){
-                routes.forEach{route->DropdownMenuItem(text={Text(route.name)},onClick={selected=route.id;expanded=false;clip=null;level=0f;input="Not tested";output="Not tested";status="Press Record and speak normally."})}
-            }
+            if(input!="Not tested")Label("Microphone: $input"+if(output!="Not tested")"\nSound: $output" else "",14.sp,FontWeight.Normal,Muted,Modifier.padding(bottom=8.dp))
         }
-        if(Build.VERSION.SDK_INT>=31&&context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED){
-            TextButton(modifier=Modifier.tvFocus(),enabled=!busy,onClick={permission.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))}){Text("Allow Bluetooth routes")}
+        Row(Modifier.padding(top=10.dp).offset(x=(-5).dp)){
+            // One button that changes, so the remote never loses its place.
+            Pill("mic-record",if(busy)"Stop" else if(clip!=null)"Record again" else "Record 5 seconds",container=if(busy)EndRed else Blue,icon=TvIcons.Mic){if(busy)stop() else record()}
+            if(clip!=null&&!busy)Pill("mic-play","Play recording",container=Quiet,icon=TvIcons.Sound){play()}
         }
-        Button(onClick=::record,enabled=!busy&&!closing,modifier=Modifier.fillMaxWidth().focusRequester(first).tvFocus()){Text("Record 5 sec")}
-        OutlinedButton(onClick=::play,enabled=clip!=null&&!busy&&!closing,modifier=Modifier.fillMaxWidth().tvFocus()){Text("Play recording")}
-        if(busy)TextButton(modifier=Modifier.tvFocus(),onClick={job?.cancel();status="Test cancelled.";clip=null;level=0f}){Text("Stop")}
-        TextButton(onClick=::close,enabled=!closing,modifier=Modifier.fillMaxWidth().tvFocus()){Text("Back")}
-        Text("Private · temporary audio only",style=MaterialTheme.typography.bodySmall,textAlign=TextAlign.Center)
+        Label("Test with",15.sp,FontWeight.Bold,Muted,Modifier.padding(top=12.dp,bottom=4.dp))
+        Group(Modifier.fillMaxWidth()){routes.forEach{route->Choice("mic-route-"+route.id,route.name,route.id==selected,Modifier.focusProperties{left=focus.of("nav-microphone")}){choose(route.id)}}}
+        if(Build.VERSION.SDK_INT>=31&&context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED)
+            Pill("mic-bluetooth","Allow Bluetooth headsets",Modifier.padding(top=8.dp).offset(x=(-5).dp),container=Quiet){if(!busy)permission.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))}
+        Label("The recording stays on this TV and is erased when you leave.",14.sp,FontWeight.Normal,Muted,Modifier.padding(top=12.dp))
     }
 }

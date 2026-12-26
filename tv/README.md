@@ -1,13 +1,17 @@
-# CaraTiempo for Android TV — preview 0.1.0
+# CaraTiempo for Android TV — preview 0.2.0
 
 An independent, native Android TV voice client using the existing CaraTiempo account
 and WebRTC signaling API. No website, Android phone, watch or server changes are required.
 Android TV 11 (API 30) or later; ARM32/ARM64/x86_64 APK. Separate package
 `com.caratiempo.tv` and separate prerelease; signed with the existing CaraTiempo key.
 
+- Same look as the website on a PC: call history at the side (All / Missed), a wall of large
+  contact tiles with photos, a full-size page per person and settings with a microphone test.
 - Sign in with an existing account; accepted contacts are loaded from the same backend.
+- Every screen works with the arrow keys, OK and Back. A white outline shows the selection.
 - Call contacts using audio only. Answer voice calls while the app is open (checks every
-  five seconds). No background incoming-call alerts, video, or call transfer yet.
+  five seconds) and continue a voice call from another device. No background incoming-call
+  alerts or video yet.
 - Direct WebRTC media where ICE succeeds, with existing backend relay configuration if available.
 - High-quality Opus (96 kbps target), voice echo/noise processing, mute, end and RTT.
 - D-pad controls with visible focus; Android TV keyboard for sign-in.
