@@ -56,8 +56,9 @@ internal object IncomingCalls{
         if(old?.id==call.id)return
         // A second call waits its turn instead of ringing over the first one.
         if(old!=null&&!old.test&&old.until>now){if(!call.test)next=call;return}
-        if(old!=null)CallNotifications.hide(c,old.id)
+        if(old!=null){CallNotifications.hide(c,old.id);SystemCalls.ringingEnded(old.id)}
         current.value=call;since=now;quiet=false
+        SystemCalls.incoming(c.applicationContext,call)
         present(c.applicationContext)
         main.postDelayed({expire(c.applicationContext,call.id)},(call.until-now).coerceAtMost(RingRules.LIFE)+500)
     }
@@ -71,6 +72,7 @@ internal object IncomingCalls{
     @Synchronized fun restore(c:Context,call:Ringing){
         if(current.value==null&&!ledger(c).closed(call.id)&&!Calls.state.value.active&&!GroupCallActivity.active&&call.until>System.currentTimeMillis()){
             current.value=call;since=System.currentTimeMillis();quiet=false
+            SystemCalls.incoming(c.applicationContext,call)
             main.postDelayed({expire(c.applicationContext,call.id)},(call.until-since).coerceAtMost(RingRules.LIFE)+500)
         }
     }
@@ -88,6 +90,7 @@ internal object IncomingCalls{
     /** Stops sound, vibration, notification and screens for this call, for good. */
     @Synchronized fun end(c:Context,id:String){
         close(c,id)
+        SystemCalls.ringingEnded(id)
         CallNotifications.hide(c,id)
         if(next?.id==id)next=null
         if(current.value?.id!=id)return
@@ -125,10 +128,12 @@ internal object IncomingCalls{
             return e.message
         }catch(e:Exception){return "Could not reach CaraTiempo. Check your connection and try again."}
         synchronized(this){answered+=call.id}
+        SystemCalls.accepted(call.id)
         end(c,call.id)
         return null
     }
     fun decline(c:Context,call:Ringing):Job{
+        SystemCalls.finish(call.id,android.telecom.DisconnectCause.REJECTED)
         end(c,call.id)
         val credential=SecretStore.read(c,"account_session")
         return scope.launch{
