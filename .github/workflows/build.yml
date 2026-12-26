@@ -45,17 +45,17 @@ jobs:
           node tests/av-browser.mjs
           node tests/account-logout-browser.mjs
       - name: Package website
-        run: cd backend && zip -qr ../CaraTiempo-Website-v0.5.5.zip . -x '.gitignore' 'node_modules/*' 'package-lock.json'
+        run: cd backend && zip -qr ../CaraTiempo-Website-v0.5.6.zip . -x '.gitignore' 'node_modules/*' 'package-lock.json'
       - uses: actions/upload-artifact@v4
         with:
-          name: CaraTiempo-Website-v0.5.5
-          path: CaraTiempo-Website-v0.5.5.zip
+          name: CaraTiempo-Website-v0.5.6
+          path: CaraTiempo-Website-v0.5.6.zip
       - name: Publish independent website release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh release view web-v0.5.5 >/dev/null 2>&1; then
-            gh release create web-v0.5.5 CaraTiempo-Website-v0.5.5.zip --target "$GITHUB_SHA" --title "CaraTiempo Website v0.5.5" --notes "Android FCM delivery diagnostics; no credential values exposed. Extract and run UPDATE.cmd; existing accounts and secrets are preserved." --prerelease --latest=false
+          if ! gh release view web-v0.5.6 >/dev/null 2>&1; then
+            gh release create web-v0.5.6 CaraTiempo-Website-v0.5.6.zip --target "$GITHUB_SHA" --title "CaraTiempo Website v0.5.6" --notes "Fixes Cloudflare fetch compatibility for Android FCM requests; no credential values exposed. Extract and run UPDATE.cmd; existing accounts and secrets are preserved." --prerelease --latest=false
           fi
       - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease :app:lintDebug
       - name: Check signing configuration
@@ -103,7 +103,7 @@ jobs:
             fi
             [[ $(jq -er .versionCode CaraTiempo-signing.json) -gt $(jq -er .versionCode "$tmp/CaraTiempo-signing.json") ]] || { echo "Version code must increase."; exit 1; }
           fi
-          gh release create "$TAG" "$APK" CaraTiempo-signing.json CaraTiempo-Website-v0.5.5.zip --target "$GITHUB_SHA" --title "CaraTiempo $TAG" --notes "Signed Android release. Check for updates in Settings." --latest
+          gh release create "$TAG" "$APK" CaraTiempo-signing.json CaraTiempo-Website-v0.5.6.zip --target "$GITHUB_SHA" --title "CaraTiempo $TAG" --notes "Signed Android release. Check for updates in Settings." --latest
       - uses: actions/upload-artifact@v4
         if: steps.signing.outputs.configured == 'true'
         with:

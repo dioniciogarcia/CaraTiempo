@@ -1,4 +1,6 @@
-# CaraTiempo backend + browser v0.5.5
+# CaraTiempo backend + browser v0.5.6
+
+0.5.6: Fixes Cloudflare fetch compatibility for Google OAuth and FCM; rejects redirects without forwarding credentials.
 
 0.5.5: Android test reports Firebase acceptance and safe error categories; browser push test remains unchanged.
 

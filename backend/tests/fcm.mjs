@@ -6,11 +6,20 @@ const enc=new TextEncoder(),dec=new TextDecoder();
 const key=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
 const pk=Buffer.from(await crypto.subtle.exportKey('pkcs8',key.privateKey)).toString('base64');
 const secret=JSON.stringify({project_id:'caratiempo-test',client_email:'test@example.invalid',private_key:'-----BEGIN PRIVATE KEY-----\n'+pk+'\n-----END PRIVATE KEY-----\n'});
-let auth=0;let delivered=[];let invalid=false;let failure=null;
+let auth=0;let delivered=[];let invalid=false;let failure=null;let oauthFailure=null;let networkFailure=false;
 globalThis.fetch=async(url,opt)=>{
+ // Simulate the deployed Workers compatibility date: unsupported redirect
+ // modes throw before the network request is made.
+ assert.equal(opt.redirect,'manual');
  if(url==='https://oauth2.googleapis.com/token'){
   auth++;
-  const [h,p,s]=opt.body.get('assertion').split('.');
+  assert.equal(opt.headers['Content-Type'],'application/x-www-form-urlencoded');
+  assert.equal(typeof opt.body,'string');
+  if(oauthFailure==='network')throw new TypeError('simulated failure');
+  if(oauthFailure)return new Response(null,{status:oauthFailure});
+  const params=new URLSearchParams(opt.body);
+  assert.equal(params.get('grant_type'),'urn:ietf:params:oauth:grant-type:jwt-bearer');
+  const [h,p,s]=params.get('assertion').split('.');
   const claims=JSON.parse(dec.decode(Buffer.from(p,'base64url')));
   assert.equal(claims.scope,'https://www.googleapis.com/auth/firebase.messaging');
   assert.equal(await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key.publicKey,Buffer.from(s,'base64url'),enc.encode(h+'.'+p)),true);
@@ -18,6 +27,7 @@ globalThis.fetch=async(url,opt)=>{
  }
  assert.equal(url,'https://fcm.googleapis.com/v1/projects/caratiempo-test/messages:send');
  assert.equal(opt.headers.Authorization,'Bearer fake-access');
+ if(networkFailure)throw new TypeError('simulated failure');
  delivered.push(JSON.parse(opt.body).message);
  if(failure)return Response.json({error:{details:failure.details||[]}},{status:failure.status});
  return invalid?Response.json({error:{details:[{errorCode:'UNREGISTERED'}]}},{status:404}):Response.json({name:'test'});
@@ -28,6 +38,16 @@ assert.equal(validFcmToken(t),true);assert.equal(validFcmToken('https://bad.test
 const fcm=new Fcm(secret);
 await Promise.all([fcm.send({token:t,hash:'binding'},{type:'call',video:true}),fcm.send({token:t,hash:'binding'},{type:'cancel'})]);
 assert.equal(auth,1);assert.equal(delivered[0].data.video,'true');assert.equal(delivered[0].data.binding,'binding');assert.equal(delivered[0].android.priority,'HIGH');
+for(const [failureMode,expected] of [[302,'oauth_redirect'],[503,'oauth_busy'],['network','oauth_network']]){
+ oauthFailure=failureMode;assert.equal(await new Fcm(secret).send({token:t,hash:'binding'},{type:'test'}),expected);
+}
+oauthFailure=null;
+for(const [status,expected] of [[302,'fcm_redirect'],[503,'fcm_busy']]){
+ failure={status};assert.equal(await fcm.send({token:t,hash:'binding'},{type:'test'}),expected);
+}
+failure=null;networkFailure=true;
+assert.equal(await fcm.send({token:t,hash:'binding'},{type:'test'}),'fcm_network');
+networkFailure=false;
 delivered=[];
 const db=new DatabaseSync(':memory:');const waits=[];
 const storage={sql:{exec(q,...args){const st=db.prepare(q),rows=st.columns().length?st.all(...args):(st.run(...args),[]);return{toArray:()=>rows}}},setAlarm:async()=>{}};
