@@ -28,7 +28,7 @@ internal class AccountState(private val context:Context,private val scope:Corout
 
     fun wasAnswered(id:String)=id in answered
     private fun clear(){
-        SecretStore.clear(context,"account_session");token="";username="";people=emptyList();results=emptyList();incoming=emptyList();devices=emptyList()
+        SecretStore.clear(context,"account_session");CallNotifications.clear(context);token="";username="";people=emptyList();results=emptyList();incoming=emptyList();devices=emptyList()
     }
     private fun handle(e:Exception){
         if(e is AccountError&&e.status==401&&token.isNotEmpty())clear()
@@ -42,7 +42,7 @@ internal class AccountState(private val context:Context,private val scope:Corout
         }
     }
     private fun person(o:JSONObject)=Person(o.getString("id"),o.getString("username"),o.optString("status"),o.optBoolean("outgoing"))
-    private suspend fun refresh(credential:String){
+    internal suspend fun refresh(credential:String){
         val me=AccountApi.request("me",credential)
         val f=AccountApi.request("friends",credential).optJSONArray("friends").objects().map(::person)
         val i=AccountApi.request("calls",credential).optJSONArray("calls").objects().map{Ringing(it.getString("id"),it.getString("username"),it.optInt("video")==1)}
@@ -81,12 +81,12 @@ internal class AccountState(private val context:Context,private val scope:Corout
     }
     fun join(call:Ringing,onCall:(CallLaunch)->Unit){
         if(busy)return
-        answered+=call.id;incoming=incoming.filter{it.id!=call.id}
+        CallNotifications.cancel(context,call.id);answered+=call.id;incoming=incoming.filter{it.id!=call.id}
         onCall(CallLaunch(token,call.video,call.id,call.username))
     }
     fun decline(call:Ringing){
         // Hide the screen at once, and keep it hidden even if the server is slow.
-        answered+=call.id;incoming=incoming.filter{it.id!=call.id}
+        CallNotifications.cancel(context,call.id);answered+=call.id;incoming=incoming.filter{it.id!=call.id}
         val credential=token
         scope.launch{
             try{AccountApi.request("calls/end",credential,JSONObject().put("id",call.id))}catch(e:CancellationException){throw e}catch(e:Exception){handle(e)}
@@ -99,3 +99,4 @@ internal class AccountState(private val context:Context,private val scope:Corout
     fun loadDevices(){if(token.isNotEmpty())action{fetchDevices()}}
     fun removeDevice(device:Device)=action{AccountApi.request("devices/revoke",token,JSONObject().put("id",device.id));fetchDevices()}
 }
+

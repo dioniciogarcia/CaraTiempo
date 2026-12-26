@@ -1,5 +1,6 @@
 // One SQLite Durable Object for a small account directory; media never touches it.
 import {createKeys,sendPush,validSubscription} from './push.js';
+import {Fcm,validFcmToken} from './fcm.js';
 const DAY=86400000, CALL_LIFE=12*60*60*1000, RING_LIFE=10*60*1000;
 // A ringing call is announced again a few times, because a notification only sounds once.
 const RING_EVERY=10000, RING_TIMES=4, LISTENING=7000, SESSION_LIFE=30*DAY;
@@ -26,7 +27,7 @@ async function passwordHash(password,salt,pepper){
 function equal(a,b){let d=a.length^b.length;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^(b.charCodeAt(i)||0);return d===0}
 export class Accounts {
   constructor(ctx,env){
-    this.ctx=ctx;this.env=env;this.sql=ctx.storage.sql;
+    this.ctx=ctx;this.env=env;this.sql=ctx.storage.sql;this.fcm=env.FCM_SERVICE_ACCOUNT?new Fcm(env.FCM_SERVICE_ACCOUNT):null;
     for(const s of [
       'CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, salt TEXT NOT NULL, password_hash TEXT NOT NULL, created INTEGER NOT NULL)',
       'CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, device_id TEXT NOT NULL, device_name TEXT NOT NULL, platform TEXT NOT NULL, expires INTEGER NOT NULL, created INTEGER NOT NULL, UNIQUE(user_id,device_id))',
@@ -37,6 +38,7 @@ export class Accounts {
       'CREATE INDEX IF NOT EXISTS calls_caller ON calls(caller,created)',
       'CREATE TABLE IF NOT EXISTS rates (key TEXT PRIMARY KEY, count INTEGER NOT NULL, until_ms INTEGER NOT NULL)',
       'CREATE TABLE IF NOT EXISTS push_subs (user_id TEXT NOT NULL, device_id TEXT NOT NULL, endpoint TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, lang TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(user_id,device_id))',
+      'CREATE TABLE IF NOT EXISTS fcm_subs (user_id TEXT NOT NULL, device_id TEXT NOT NULL, token TEXT NOT NULL UNIQUE, created INTEGER NOT NULL, PRIMARY KEY(user_id,device_id))',
       'CREATE TABLE IF NOT EXISTS push_keys (id INTEGER PRIMARY KEY CHECK(id=1), public_key TEXT NOT NULL, private_key TEXT NOT NULL)',
       'CREATE TABLE IF NOT EXISTS push_jobs (id TEXT PRIMARY KEY, kind TEXT NOT NULL, user_id TEXT NOT NULL, device_id TEXT NOT NULL, due INTEGER NOT NULL, sent INTEGER NOT NULL)',
       'CREATE TABLE IF NOT EXISTS missed (id TEXT PRIMARY KEY, callee TEXT NOT NULL, caller TEXT NOT NULL, video INTEGER NOT NULL, created INTEGER NOT NULL)',
@@ -78,6 +80,18 @@ export class Accounts {
       else if(status<200||status>299)console.error('Push service answered',status);
     }));
   }
+  fcmSubscribers(user,device=''){
+    return this.rows("SELECT p.*,s.hash FROM fcm_subs p JOIN sessions s ON s.user_id=p.user_id AND s.device_id=p.device_id WHERE p.user_id=? AND s.expires>? AND s.platform='android' AND (?='' OR p.device_id=?)",user,Date.now(),device,device);
+  }
+  async notifyFcm(user,message,ttl=30,device=''){
+    if(!this.fcm)return;
+    await Promise.all(this.fcmSubscribers(user,device).map(async sub=>{
+      const result=await this.fcm.send(sub,message,ttl).catch(()=> 'failed');
+      if(result==='gone')this.run('DELETE FROM fcm_subs WHERE user_id=? AND device_id=? AND token=?',sub.user_id,sub.device_id,sub.token);
+      if(result==='failed')console.error('FCM delivery failed');
+    }));
+  }
+  cancelFcm(call){if(call)this.background(this.notifyFcm(call.callee,{type:'cancel',id:call.id},30))}
   ringing(id){
     const now=Date.now();
     return this.row('SELECT c.*,u.username FROM calls c JOIN users u ON u.id=c.caller WHERE c.id=? AND c.ended=0 AND c.accepted=0 AND c.created>?',id,now-RING_LIFE);
@@ -94,7 +108,7 @@ export class Accounts {
     this.run('DELETE FROM missed WHERE callee=? AND id NOT IN (SELECT id FROM missed WHERE callee=? ORDER BY created DESC LIMIT 30)',call.callee,call.callee);
     const caller=this.row('SELECT username FROM users WHERE id=?',call.caller);
     const count=this.row('SELECT COUNT(*) AS n FROM missed WHERE callee=?',call.callee).n;
-    if(caller)this.background(this.notify(this.subscribers(call.callee),{type:'missed',id:call.id,name:caller.username,video:!!call.video,count},DAY/1000));
+    if(caller){this.background(this.notify(this.subscribers(call.callee),{type:'missed',id:call.id,name:caller.username,video:!!call.video,count},DAY/1000));this.background(this.notifyFcm(call.callee,{type:'missed',id:call.id,name:caller.username,video:!!call.video},3600));}
   }
   async schedule(){
     if(!this.ctx.storage.setAlarm)return;
@@ -104,7 +118,7 @@ export class Accounts {
   async alarm(){
     const now=Date.now(),work=[];
     for(const job of this.rows('SELECT * FROM push_jobs WHERE due<=?',now)){
-      if(job.kind==='test'){this.run('DELETE FROM push_jobs WHERE id=?',job.id);work.push(this.notify(this.subscribers(job.user_id,job.device_id),{type:'test',id:'test'},60));continue}
+      if(job.kind==='test'){this.run('DELETE FROM push_jobs WHERE id=?',job.id);work.push(this.notify(this.subscribers(job.user_id,job.device_id),{type:'test',id:'test'},60),this.notifyFcm(job.user_id,{type:'test',id:'test'},60,job.device_id));continue}
       const call=this.ringing(job.id);
       if(!call){
         this.run('DELETE FROM push_jobs WHERE id=?',job.id);
@@ -138,7 +152,7 @@ export class Accounts {
       const s=await this.auth(body.token);if(!s||!uuid(body.room)||s.device_id!==body.deviceId)return error('Unauthorized',401);
       const room=this.row('SELECT * FROM calls WHERE id=? AND ended=0 AND expires>?',body.room,now);
       if(!room||![room.caller,room.callee].includes(s.user_id)||(room.callee===s.user_id&&!room.accepted&&room.created<=now-RING_LIFE))return error('Call unavailable',403);
-      if(room.callee===s.user_id){this.run('UPDATE calls SET accepted=1 WHERE id=?',room.id);this.run('DELETE FROM push_jobs WHERE id=?',room.id)}
+      if(room.callee===s.user_id){if(!room.accepted)this.cancelFcm(room);this.run('UPDATE calls SET accepted=1 WHERE id=?',room.id);this.run('DELETE FROM push_jobs WHERE id=?',room.id)}
       return json({userId:s.user_id,deviceId:s.device_id});
     }
     if(path==='/internal/finish'&&method==='POST'){
@@ -179,6 +193,7 @@ export class Accounts {
       this.run('INSERT INTO sessions VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,device_id) DO UPDATE SET hash=excluded.hash,device_name=excluded.device_name,platform=excluded.platform,expires=excluded.expires,created=excluded.created',hash,user.id,device,deviceName||'Unknown device', ['android','web','wear','tv','windows'].includes(body.platform)?body.platform:'other',now+SESSION_LIFE,now);
       // A browser that changes accounts must not keep getting the previous person's calls.
       this.run('DELETE FROM push_subs WHERE device_id=? AND user_id<>?',device,user.id);
+      this.run('DELETE FROM fcm_subs WHERE device_id=?',device);
       return json({token,user:{id:user.id,username:user.username}});
     }
     const s=await this.auth(req.headers.get('Authorization')?.replace(/^Bearer /,''));
@@ -188,9 +203,9 @@ export class Accounts {
     if(s.expires<now+SESSION_LIFE-DAY)this.run('UPDATE sessions SET expires=? WHERE hash=?',now+SESSION_LIFE,s.hash);
     if(!this.rate('user:'+id,180,60000))return error('Too many requests',429);
     if(path==='/api/me'&&method==='GET')return json({id,username:s.username});
-    if(path==='/api/logout'&&method==='POST'){this.run('DELETE FROM sessions WHERE hash=?',s.hash);this.run('DELETE FROM push_subs WHERE user_id=? AND device_id=?',id,s.device_id);this.listening.delete(id+s.device_id);return json({ok:true})}
+    if(path==='/api/logout'&&method==='POST'){this.run('DELETE FROM sessions WHERE hash=?',s.hash);this.run('DELETE FROM push_subs WHERE user_id=? AND device_id=?',id,s.device_id);this.run('DELETE FROM fcm_subs WHERE user_id=? AND device_id=?',id,s.device_id);this.listening.delete(id+s.device_id);return json({ok:true})}
     if(path==='/api/devices'&&method==='GET')return json({devices:this.rows('SELECT device_id AS id,device_name AS name,platform,created FROM sessions WHERE user_id=? AND expires>? ORDER BY created DESC',id,now),current:s.device_id});
-    if(path==='/api/devices/revoke'&&method==='POST'&&uuid(body.id)){this.run('DELETE FROM sessions WHERE user_id=? AND device_id=?',id,body.id);this.run('DELETE FROM push_subs WHERE user_id=? AND device_id=?',id,body.id);return json({ok:true})}
+    if(path==='/api/devices/revoke'&&method==='POST'&&uuid(body.id)){this.run('DELETE FROM sessions WHERE user_id=? AND device_id=?',id,body.id);this.run('DELETE FROM push_subs WHERE user_id=? AND device_id=?',id,body.id);this.run('DELETE FROM fcm_subs WHERE user_id=? AND device_id=?',id,body.id);return json({ok:true})}
     if(path==='/api/search'&&method==='GET'){
       const name=username(new URL(req.url).searchParams.get('username'));if(!nameOK(name))return json({users:[]});
       return json({users:this.rows('SELECT id,username FROM users WHERE username=? AND id<>?',name,id).map(u=>{const f=this.relationship(id,u.id);return {...u,status:f?.status||'none',outgoing:f?.requester===id}})});
@@ -213,6 +228,16 @@ export class Accounts {
       else return error('Action unavailable',403);
       return json({ok:true});
     }
+    if(path==='/api/fcm/subscribe'&&method==='POST'){
+      if(s.platform!=='android'||!validFcmToken(body.token))return error('Invalid Android notification token');
+      if(!this.fcm)return error('Android notifications are not configured',503);
+      this.run('DELETE FROM fcm_subs WHERE token=?',body.token);
+      this.run('INSERT OR REPLACE INTO fcm_subs VALUES(?,?,?,?)',id,s.device_id,body.token,now);
+      return json({ok:true});
+    }
+    if(path==='/api/fcm/unsubscribe'&&method==='POST'){
+      this.run('DELETE FROM fcm_subs WHERE user_id=? AND device_id=?',id,s.device_id);return json({ok:true});
+    }
     if(path==='/api/push/key'&&method==='GET')return json({key:(await this.pushKeys()).publicKey});
     if(path==='/api/push/subscribe'&&method==='POST'){
       const sub={endpoint:body.endpoint,p256dh:body.keys?.p256dh,auth:body.keys?.auth};
@@ -223,7 +248,7 @@ export class Accounts {
     }
     if(path==='/api/push/unsubscribe'&&method==='POST'){this.run('DELETE FROM push_subs WHERE user_id=? AND device_id=?',id,s.device_id);return json({ok:true})}
     if(path==='/api/push/test'&&method==='POST'){
-      if(!this.subscribers(id,s.device_id).length)return error('Turn on notifications first',409);
+      if(!this.subscribers(id,s.device_id).length&&!this.fcmSubscribers(id,s.device_id).length)return error('Turn on notifications first',409);
       if(!this.rate('test:'+id,10,600000))return error('Too many attempts. Try again later.',429);
       // Five seconds is enough to lock the phone and see it arrive.
       this.run('INSERT OR REPLACE INTO push_jobs VALUES(?,?,?,?,?,?)','test:'+s.device_id,'test',id,s.device_id,now+5000,0);await this.schedule();
@@ -253,6 +278,7 @@ export class Accounts {
       this.run('INSERT INTO push_jobs VALUES(?,?,?,?,?,?)',room,'ring',other,'',away?now+RING_EVERY:now+RING_LIFE+1000,away?1:RING_TIMES);
       await this.schedule();
       if(away)this.background(this.ring(this.ringing(room)));
+      this.background(this.notifyFcm(other,{type:'call',id:room,name:s.username,video:body.video===true},30));
       return json({id:room});
     }
     if(path==='/api/calls/end'&&method==='POST'){
@@ -260,7 +286,7 @@ export class Accounts {
       const room=this.row('SELECT * FROM calls WHERE id=?',body.id);
       if(!room||![room.caller,room.callee].includes(id))return error('Call unavailable',404);
       this.run('UPDATE calls SET ended=1 WHERE id=?',room.id);
-      if(!room.ended&&!room.accepted&&id===room.caller)this.miss(room);else this.run('DELETE FROM push_jobs WHERE id=?',room.id);
+      if(!room.ended&&!room.accepted&&id===room.caller)this.miss(room);else {this.run('DELETE FROM push_jobs WHERE id=?',room.id);if(!room.ended)this.cancelFcm(room)}
       if(this.env.ROOM)await this.env.ROOM.get(this.env.ROOM.idFromName('account:'+room.id)).fetch('https://internal/internal/finish',{method:'POST'});
       return json({ok:true});
     }

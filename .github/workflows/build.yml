@@ -33,7 +33,7 @@ jobs:
       - name: Backend regression tests
         working-directory: backend
         run: |
-          for test in accounts account-call signaling room-leases invites media pcm output av-sync push; do node tests/$test.mjs || exit 1; done
+          for test in accounts account-call signaling room-leases invites media pcm output av-sync push fcm; do node tests/$test.mjs || exit 1; done
       - name: Install browser regression test dependencies
         working-directory: backend
         run: |
@@ -45,17 +45,17 @@ jobs:
           node tests/av-browser.mjs
           node tests/account-logout-browser.mjs
       - name: Package website
-        run: cd backend && zip -qr ../CaraTiempo-Website-v0.5.3.zip . -x '.gitignore' 'node_modules/*' 'package-lock.json'
+        run: cd backend && zip -qr ../CaraTiempo-Website-v0.5.4.zip . -x '.gitignore' 'node_modules/*' 'package-lock.json'
       - uses: actions/upload-artifact@v4
         with:
-          name: CaraTiempo-Website-v0.5.3
-          path: CaraTiempo-Website-v0.5.3.zip
+          name: CaraTiempo-Website-v0.5.4
+          path: CaraTiempo-Website-v0.5.4.zip
       - name: Publish independent website release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh release view web-v0.5.3 >/dev/null 2>&1; then
-            gh release create web-v0.5.3 CaraTiempo-Website-v0.5.3.zip --target "$GITHUB_SHA" --title "CaraTiempo Website v0.5.3" --notes "iPhone video stability and A/V timing diagnostics. Extract and run UPDATE.cmd; existing accounts and secrets are preserved." --prerelease --latest=false
+          if ! gh release view web-v0.5.4 >/dev/null 2>&1; then
+            gh release create web-v0.5.4 CaraTiempo-Website-v0.5.4.zip --target "$GITHUB_SHA" --title "CaraTiempo Website v0.5.4" --notes "Native Android FCM support (requires Cloudflare FCM_SERVICE_ACCOUNT secret). Extract and run UPDATE.cmd; existing accounts and secrets are preserved." --prerelease --latest=false
           fi
       - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease :app:lintDebug
       - name: Check signing configuration
@@ -103,7 +103,7 @@ jobs:
             fi
             [[ $(jq -er .versionCode CaraTiempo-signing.json) -gt $(jq -er .versionCode "$tmp/CaraTiempo-signing.json") ]] || { echo "Version code must increase."; exit 1; }
           fi
-          gh release create "$TAG" "$APK" CaraTiempo-signing.json CaraTiempo-Website-v0.5.3.zip --target "$GITHUB_SHA" --title "CaraTiempo $TAG" --notes "Signed Android release. Check for updates in Settings." --latest
+          gh release create "$TAG" "$APK" CaraTiempo-signing.json CaraTiempo-Website-v0.5.4.zip --target "$GITHUB_SHA" --title "CaraTiempo $TAG" --notes "Signed Android release. Check for updates in Settings." --latest
       - uses: actions/upload-artifact@v4
         if: steps.signing.outputs.configured == 'true'
         with:

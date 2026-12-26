@@ -1,4 +1,6 @@
-# CaraTiempo backend + browser v0.5.3
+# CaraTiempo backend + browser v0.5.4
+
+0.5.4: optional Android FCM HTTP v1 alerts; browser Web Push is unchanged. See FCM-SETUP.md.
 
 0.5.3: iPhone/iPad browser video uses a 1080p/30 FPS/8 Mbps ceiling, preserving lower selected quality. On sustained encoder/congestion pressure, it can drop to 720p/30 FPS/4 Mbps. The Android 0.3.4 peer recognizes the browser compatibility hint. Opus remains mandatory during video, and RTP sync estimates require fresh audio/video counters and three consistent samples. No claim of measured physical A/V sync.
 

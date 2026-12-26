@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -35,6 +36,19 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 class MainActivity:ComponentActivity(){
     private var pending:CallLaunch?=null
+    private val notificationPermission=registerForActivityResult(ActivityResultContracts.RequestPermission()){
+        CallNotifications.changed.value++
+    }
+    private fun enableNotifications(){
+        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }else runCatching{startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))}
+    }
+    override fun onNewIntent(intent:Intent){
+        super.onNewIntent(intent)
+        setIntent(intent)
+        CallNotifications.changed.value++
+    }
     private val permissions=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){
         val p=pending;pending=null
         if(p!=null&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED){
@@ -82,6 +96,7 @@ class MainActivity:ComponentActivity(){
             isAppearanceLightStatusBars=false
             isAppearanceLightNavigationBars=false
         }
+        CallNotifications.channels(this)
         setContent{
             CaraTheme{
                 val state by Calls.state.collectAsStateWithLifecycle()
@@ -89,6 +104,42 @@ class MainActivity:ComponentActivity(){
                 val scope=rememberCoroutineScope()
                 val account=remember{AccountState(applicationContext,scope)}
                 val dark=LocalPalette.current.dark
+                val alertChange by CallNotifications.changed.collectAsStateWithLifecycle()
+                var notificationStatus by remember{mutableStateOf("Checking…")}
+                var registered by remember{mutableStateOf(false)}
+                LaunchedEffect(account.token){
+                    registered=false
+                    if(account.token.isNotEmpty()&&CallNotifications.configured(this@MainActivity)&&Build.VERSION.SDK_INT>=33&&
+                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
+                        val prefs=getSharedPreferences("notifications",MODE_PRIVATE)
+                        if(!prefs.getBoolean("asked",false)){
+                            prefs.edit().putBoolean("asked",true).apply()
+                            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                }
+                LaunchedEffect(account.token,owner,alertChange){
+                    if(account.token.isNotEmpty())owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
+                        val credential=account.token
+                        if(!CallNotifications.allowed(this@MainActivity)){
+                            registered=false;notificationStatus="Notifications disabled"
+                            runCatching{AccountApi.request("fcm/unsubscribe",credential,org.json.JSONObject())}
+                        }else if(!registered){
+                            CallNotifications.register(this@MainActivity){result->
+                                scope.launch{
+                                    if(account.token==credential)try{
+                                        CallNotifications.subscribe(this@MainActivity,credential,result.getOrThrow())
+                                        registered=true;notificationStatus="Incoming and missed calls"
+                                    }catch(e:Exception){registered=false;notificationStatus=e.message?:"Registration failed"}
+                                }
+                            }
+                        }
+                    }
+                }
+                LaunchedEffect(alertChange,account.token,state.active){
+                    if(alertChange>0&&account.token.isNotEmpty()&&!state.active&&owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)&&!account.busy)
+                        runCatching{account.refresh(account.token)}
+                }
                 var settings by rememberSaveable{mutableStateOf(false)}
                 var microphoneTest by remember{mutableStateOf(false)}
                 var updating by rememberSaveable{mutableStateOf(false)}
@@ -174,7 +225,16 @@ class MainActivity:ComponentActivity(){
                             SettingsScreen(account.username,account.devices,wifi,mobile,roomPassword.isNotEmpty(),account.busy,account.message,{account.message=""},{settings=false},
                                 onSignOut={account.signOut()},onRemoveDevice={account.removeDevice(it)},
                                 onQuality={onWifi,q->Preferences.setQuality(this@MainActivity,onWifi,q);if(onWifi)wifi=q else mobile=q},
-                                onForgetRoom={SecretStore.clear(this@MainActivity);roomPassword=""},onMicTest={microphoneTest=true}){UpdateRow(update,BuildConfig.VERSION_NAME,openUpdate)}
+                                onForgetRoom={SecretStore.clear(this@MainActivity);roomPassword=""},onMicTest={microphoneTest=true},
+                                notifications={if(account.token.isNotEmpty())SettingRow(androidx.compose.material.icons.Icons.Outlined.Notifications,"Call notifications",notificationStatus,false){
+                                    TextAction(if(registered)"Test" else "Enable",onClick={
+                                        if(registered)scope.launch{
+                                            try{AccountApi.request("push/test",account.token,org.json.JSONObject());account.message="Test notification in 5 seconds. Lock your phone."}
+                                            catch(e:Exception){account.message=e.message?:"Test failed"}
+                                        }else if(!CallNotifications.allowed(this@MainActivity))enableNotifications()
+                                        else {registered=false;CallNotifications.changed.value++}
+                                    })
+                                }}){UpdateRow(update,BuildConfig.VERSION_NAME,openUpdate)}
                         }
                         signedOut->SignInScreen(account.busy,notice,onSubmit={name,password,create->account.signIn(name,password,create){}},onModeChange=dismiss,onLink={sheet=Sheet.LINK},onSettings={settings=true})
                         else->HomeScreen(account.username,account.people,if(sheet==Sheet.ADD)"" else notice,account.busy,dismiss,onSettings={settings=true},onLink={sheet=Sheet.LINK},
