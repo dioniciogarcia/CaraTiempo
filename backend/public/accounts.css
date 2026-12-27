@@ -159,3 +159,9 @@ button.glass:not(.round){min-height:44px;padding:0 18px;border-radius:22px;font-
 #groupChoices input{width:28px;height:28px;border-radius:50%;background:none;border:2px solid var(--field-line)}#groupChoices input::after{display:none}
 #groupChoices input:checked{border-color:var(--blue);background:url(/icons/check-white.svg) center/20px no-repeat var(--blue)}
 #groupError{min-height:20px;margin:8px 0;color:var(--danger)}
+
+
+.ct-quick-replies{margin:16px auto;max-width:370px;text-align:center}.ct-quick-replies summary{cursor:pointer;font-weight:650;padding:12px}.ct-quick-replies button{display:block;width:100%;white-space:normal;margin:8px 0;padding:14px}
+dialog.ct-reply-screen[open]{position:fixed;inset:0;margin:0;width:100%;max-width:none;height:100dvh;max-height:none;box-sizing:border-box;border:0;border-radius:0;background:#0d1626;color:white;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:clamp(18px,6vw,48px);overflow:auto}
+.ct-reply-screen h1{font-size:clamp(32px,7vw,60px);line-height:1.2;font-weight:800;max-width:700px;margin:28px 0;color:white}
+.ct-reply-screen p{font-size:clamp(20px,4vw,28px);color:#b2c9e9}.ct-reply-screen button{max-width:480px;width:100%;font-size:28px;font-weight:700;padding:20px;border:0;background:#2768bd;color:white;border-radius:24px;margin-top:36px}

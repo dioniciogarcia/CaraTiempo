@@ -96,9 +96,10 @@ class IncomingCallActivity:CallHost(){
                 Box(Modifier.fillMaxSize().background(DarkPalette.background)){
                     if(state.active)ActiveCall(state,canAdd=!locked())
                     else if(grown)ActiveGroup(group,!locked(),::groupCamera,null)
-                    else if(shown!=null)IncomingScreen(shown,answering!=null,onAccept={answer(shown)},onDecline={decline(shown)})
+                    else if(shown!=null)IncomingScreen(shown,answering!=null,onAccept={answer(shown)},onDecline={decline(shown)},onReply={decline(shown,it)})
                 }
             }
         }
     }
 }
+

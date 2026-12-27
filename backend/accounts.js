@@ -64,6 +64,7 @@ export class Accounts {
       "CREATE TABLE IF NOT EXISTS call_state (id TEXT PRIMARY KEY, device TEXT NOT NULL DEFAULT '', connected INTEGER NOT NULL DEFAULT 0, idle INTEGER NOT NULL DEFAULT 0, logged INTEGER NOT NULL DEFAULT 0)",
       'CREATE TABLE IF NOT EXISTS call_devices (room TEXT NOT NULL,user_id TEXT NOT NULL,device TEXT NOT NULL,PRIMARY KEY(room,user_id))',
       'CREATE TABLE IF NOT EXISTS call_handoffs (room TEXT NOT NULL,user_id TEXT NOT NULL,device TEXT NOT NULL,expires INTEGER NOT NULL,PRIMARY KEY(room,user_id))',
+      'CREATE TABLE IF NOT EXISTS call_replies (call_id TEXT PRIMARY KEY, code TEXT NOT NULL)',
       'CREATE TABLE IF NOT EXISTS recovery_codes (user_id TEXT PRIMARY KEY, hash TEXT NOT NULL)',
       'CREATE TABLE IF NOT EXISTS account_profiles (user_id TEXT PRIMARY KEY, display_name TEXT NOT NULL)',
       'CREATE TABLE IF NOT EXISTS history_rev (user_id TEXT PRIMARY KEY, rev INTEGER NOT NULL)',
@@ -543,7 +544,7 @@ export class Accounts {
       const active=!room.ended&&room.expires>now&&(room.accepted===1||room.created>now-RING_LIFE),st=this.state(room.id);
       return json({active,state:!active?'ended':st.connected?'connected':room.accepted?'accepted':'ringing',mine:(!this.row('SELECT device FROM call_devices WHERE room=? AND user_id=?',room.id,id)?.device||this.row('SELECT device FROM call_devices WHERE room=? AND user_id=?',room.id,id)?.device===s.device_id)&&(!st.device||st.device===s.device_id||room.caller===id),
         video:!!room.video,incoming:room.callee===id,username:this.row('SELECT username FROM users WHERE id=?',room.caller===id?room.callee:room.caller)?.username||'',displayName:this.profile(room.caller===id?room.callee:room.caller),
-        left:active&&!room.accepted?room.created+RING_LIFE-now:0,outcome:active?null:this.row('SELECT status FROM history WHERE user_id=? AND call_id=?',id,room.id)?.status||null});
+        reply:!active&&room.caller===id?this.row('SELECT code FROM call_replies WHERE call_id=?',room.id)?.code||'':'',left:active&&!room.accepted?room.created+RING_LIFE-now:0,outcome:active?null:this.row('SELECT status FROM history WHERE user_id=? AND call_id=?',id,room.id)?.status||null});
     }
     // The called person pressed Accept. Checked here before any microphone or camera is used.
     if(path==='/api/calls/accept'&&method==='POST'){
@@ -567,7 +568,7 @@ export class Accounts {
       if(waiting&&this.claim(waiting,s.device_id))return json({id:waiting.id});
       for(const old of this.rows('SELECT * FROM calls WHERE expires<?',now-DAY)){
         if(!old.ended){this.finish(old,'missed',true)}
-        this.run('DELETE FROM calls WHERE id=?',old.id);this.run('DELETE FROM call_state WHERE id=?',old.id);
+        this.run('DELETE FROM call_replies WHERE call_id=?',old.id);this.run('DELETE FROM calls WHERE id=?',old.id);this.run('DELETE FROM call_state WHERE id=?',old.id);
       }
       const room=crypto.randomUUID();
       this.run('INSERT INTO calls(id,caller,callee,video,created,expires) VALUES(?,?,?,?,?,?)',room,id,other,body.video===true?1:0,now,now+CALL_LIFE);
@@ -592,10 +593,17 @@ export class Accounts {
       const st=this.state(room.id);
       const owner=this.row('SELECT device FROM call_devices WHERE room=? AND user_id=?',room.id,id)?.device;
       if(!room.ended&&room.accepted&&((owner&&owner!==s.device_id)||(id===room.callee&&st.device&&st.device!==s.device_id)))return json({ok:true,answered:true});
+      const reply=body.reply;
+      if(reply!==undefined){
+        if(!['reply_work','reply_later','reply_busy','reply_driving'].includes(reply))return error('Invalid quick reply');
+        if(room.callee!==id||room.accepted||room.ended||room.expires<=now||room.created<=now-RING_LIFE)return error('This call cannot be replied to',409);
+        this.run('INSERT OR REPLACE INTO call_replies VALUES(?,?)',room.id,reply);
+      }
       this.finish(room,id===room.caller?'cancelled':'declined');
-      await this.room(room.id,'finish',{reason:room.accepted?'ended':id===room.caller?'cancelled':'declined'});
+      await this.room(room.id,'finish',{reason:reply|| (room.accepted?'ended':id===room.caller?'cancelled':'declined')});
       return json({ok:true});
     }
     return error('Not found',404);
   }
 }
+

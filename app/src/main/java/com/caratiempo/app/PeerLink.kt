@@ -44,6 +44,7 @@ internal class PeerLink(private val media:CallMedia,servers:List<PeerConnection.
         fun picture(link:PeerLink)
         /** One step of the negotiation went wrong; a new connection is needed. */
         fun stuck(link:PeerLink)
+        fun pointer(link:PeerLink,point:CameraPoint){}
     }
     private val main=Handler(Looper.getMainLooper())
     private var closed=false
@@ -51,6 +52,8 @@ internal class PeerLink(private val media:CallMedia,servers:List<PeerConnection.
     private val queued=mutableListOf<IceCandidate>()
     private var audioSender:RtpSender?=null
     private var videoSender:RtpSender?=null
+    private var pointerChannel:DataChannel?=null
+    private var lastPointer=0L
     var remote:VideoTrack?=null;private set
     var up=false;private set
     var failed=false;private set
@@ -86,13 +89,39 @@ internal class PeerLink(private val media:CallMedia,servers:List<PeerConnection.
             override fun onIceCandidatesRemoved(c:Array<IceCandidate>){}
             override fun onAddStream(s:MediaStream){}
             override fun onRemoveStream(s:MediaStream){}
-            override fun onDataChannel(d:DataChannel){}
+            override fun onDataChannel(d:DataChannel){if(d.label()=="ct-pointer-1")post{bindPointer(d)}}
             override fun onRenegotiationNeeded(){}
             override fun onAddTrack(receiver:RtpReceiver,streams:Array<MediaStream>)=take(receiver)
             override fun onTrack(transceiver:RtpTransceiver)=take(transceiver.receiver)
             private fun take(receiver:RtpReceiver){val t=receiver.track();if(t is VideoTrack)post{if(remote==null){remote=t;owner.picture(this@PeerLink)}}}
         })?:error("Could not initialize WebRTC")
         audioSender=pc.addTrack(media.audioTrack,CallMedia.streams)
+    }
+    fun openPointer(){
+        if(pointerChannel==null)runCatching{bindPointer(pc.createDataChannel("ct-pointer-1",DataChannel.Init().apply{ordered=false;maxRetransmits=0}))}
+    }
+    private fun bindPointer(ch:DataChannel){
+        if(pointerChannel!=null){ch.close();ch.dispose();return}
+        pointerChannel=ch
+        ch.registerObserver(object:DataChannel.Observer{
+            override fun onBufferedAmountChange(previousAmount:Long){}
+            override fun onStateChange(){}
+            override fun onMessage(buffer:DataChannel.Buffer){
+                if(buffer.binary||buffer.data.remaining()>128)return
+                val bytes=ByteArray(buffer.data.remaining());buffer.data.get(bytes)
+                val p=runCatching{val j=JSONObject(String(bytes,Charsets.UTF_8));CameraPoint(j.getDouble("x").toFloat(),j.getDouble("y").toFloat())}.getOrNull()?:return
+                if(PointerMath.valid(p.x,p.y))post{
+                    val time=android.os.SystemClock.elapsedRealtime()
+                    if(time-lastPointer>=150){lastPointer=time;owner.pointer(this@PeerLink,p)}
+                }
+            }
+        })
+    }
+    fun sendPointer(p:CameraPoint):Boolean{
+        val channel=pointerChannel?:return false
+        if(channel.state()!=DataChannel.State.OPEN||channel.bufferedAmount()>1024||!PointerMath.valid(p.x,p.y))return false
+        val bytes=JSONObject().put("x",p.x.toDouble()).put("y",p.y.toDouble()).toString().toByteArray(Charsets.UTF_8)
+        return runCatching{channel.send(DataChannel.Buffer(java.nio.ByteBuffer.wrap(bytes),false))}.getOrDefault(false)
     }
     /** A picture line from the start lets anyone turn on the camera later without negotiating again. */
     fun addPicture(){
@@ -148,7 +177,7 @@ internal class PeerLink(private val media:CallMedia,servers:List<PeerConnection.
         runCatching{videoSender?.let{s->val p=s.parameters;p.encodings.forEach{it.maxBitrateBps=videoRate;it.maxFramerate=fps};s.setParameters(p)}}
     }
     fun stats(use:(Map<String,RTCStats>)->Unit){if(!closed)pc.getStats{report->post{use(report.statsMap)}}}
-    fun close(){if(closed)return;closed=true;up=false;main.removeCallbacksAndMessages(null);pc.close();pc.dispose()}
+    fun close(){if(closed)return;closed=true;up=false;main.removeCallbacksAndMessages(null);pointerChannel?.let{runCatching{it.unregisterObserver();it.close();it.dispose()}};pointerChannel=null;pc.close();pc.dispose()}
 }
 open class SdpAdapter:SdpObserver{
     override fun onCreateSuccess(s:SessionDescription){}

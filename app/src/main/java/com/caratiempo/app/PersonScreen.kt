@@ -38,7 +38,7 @@ internal val PhotoGlass=Color(0x9E0C1426)
 
 /** One contact: the photo fills the top and melts into the page. [calls] is null until it arrives. */
 @Composable internal fun PersonScreen(person:Person,calls:List<RecentCall>?,notice:String,busy:Boolean,onDismissNotice:()->Unit,onBack:()->Unit,
-    onCall:(Boolean)->Unit,onPhoto:()->Unit,onRemovePhoto:()->Unit,onRemove:()->Unit){
+    onCall:(Boolean)->Unit,onPin:(Boolean)->Unit,onPhoto:()->Unit,onRemovePhoto:()->Unit,onRemove:()->Unit){
     val p=LocalPalette.current
     val side=WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
     BoxWithConstraints(Modifier.fillMaxSize().background(p.background)){
@@ -58,6 +58,12 @@ internal val PhotoGlass=Color(0x9E0C1426)
                     PillButton("Video",Modifier.weight(1f),Icons.Rounded.Videocam,enabled=!busy){onCall(true)}
                     PillButton("Voice",Modifier.weight(1f),Icons.Rounded.Call,p.button,p.ink,enabled=!busy){onCall(false)}
                 }
+                var pinChoice by remember{mutableStateOf(false)}
+                TextAction("Add to home screen",modifier=Modifier.fillMaxWidth().padding(top=8.dp),enabled=!busy,onClick={pinChoice=true})
+                if(pinChoice)androidx.compose.material3.AlertDialog(onDismissRequest={pinChoice=false},title={androidx.compose.material3.Text("Quick call shortcut")},text={Column{
+                    TextAction("Voice call",onClick={pinChoice=false;onPin(false)})
+                    TextAction("Video call",onClick={pinChoice=false;onPin(true)})
+                }},confirmButton={TextAction("Cancel",onClick={pinChoice=false})})
                 if(calls!=null){
                     Column(Modifier.fillMaxWidth().padding(top=20.dp).clip(RoundedCornerShape(24.dp)).background(p.surface).padding(horizontal=18.dp,vertical=6.dp)){
                         Label("Recent calls",15.sp,FontWeight.Bold,modifier=Modifier.padding(top=10.dp,bottom=4.dp).semantics{heading()})
@@ -122,3 +128,4 @@ internal val PhotoGlass=Color(0x9E0C1426)
         Icon(icon,null,Modifier.size(24.dp),tint=LocalPalette.current.accent);Spacer(Modifier.width(14.dp));Label(text,16.sp,FontWeight.SemiBold)
     }
 }
+

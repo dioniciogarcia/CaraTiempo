@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {imagePoint,screenPoint} from '../public/pointer.js';
+const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6);
+const p=imagePoint(100,300,200,600,16/9,true);near(p.x,.5);near(p.y,.5);
+assert.equal(imagePoint(100,10,200,600,16/9,false),null,'letterboxing is not camera pixels');
+const a=imagePoint(70,100,200,600,9/16,true);
+const b=screenPoint(a,200,600,9/16,true,false);near(b.x,70);near(b.y,100);
+const m=screenPoint({x:.2,y:.8},200,100,2,false,true);near(m.x,160);near(m.y,80);
+assert.equal(imagePoint(0,0,200,100,0,true),null);
+console.log('Pointer coordinate tests passed');

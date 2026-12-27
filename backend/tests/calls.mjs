@@ -152,3 +152,16 @@ now+=3*86400000;await req('/api/me',undefined,a.token);k=await call(a,c);assert.
 const again=await login('mateo','android','login');assert.equal((await list(again)).length,theirs.length+1);
 assert.equal(db.prepare('SELECT COUNT(*) AS n FROM users').get().n,5);assert.equal((await req('/api/friends',undefined,a.token)).friends.length,2,'accounts and contacts are untouched');
 console.log('Call tests passed: ringing, one device accepts, answered elsewhere, declined, cancelled, no answer, busy, crossed calls, reconnection, duration, old apps, Recents privacy, paging, filter, deletion and upgrade of an existing database.');
+
+
+// Preset decline replies belong only to the ringing callee, and can be fetched by the caller after a missed socket message.
+k=await call(a,b);assert.equal(k.code,200);s1=await join(k.id,a);
+assert.equal((await req('/api/calls/end',{id:k.id,reply:'reply_work'},a.token)).code,409);
+assert.equal((await req('/api/calls/end',{id:k.id,reply:'arbitrary text'},b.token)).code,400);
+assert.equal((await status(k.id,a)).active,true);
+assert.equal((await req('/api/calls/end',{id:k.id,reply:'reply_work'},b.token)).code,200);
+assert.equal(s1.messages.at(-1).reason,'reply_work');
+assert.equal((await status(k.id,a)).reply,'reply_work');
+assert.equal((await status(k.id,b)).reply,'');
+assert.equal((await status(k.id,c)).code,404);
+assert.equal((await top(a)).status,'declined');
