@@ -132,14 +132,14 @@ internal object IncomingCalls{
         end(c,call.id)
         return null
     }
-    fun decline(c:Context,call:Ringing):Job{
+    fun decline(c:Context,call:Ringing,reply:String=""):Job{
         SystemCalls.finish(call.id,android.telecom.DisconnectCause.REJECTED)
         end(c,call.id)
         val credential=SecretStore.read(c,"account_session")
         return scope.launch{
             if(call.test||credential.isEmpty())return@launch
             repeat(3){attempt->
-                try{AccountApi.request("calls/end",credential,JSONObject().put("id",call.id));return@launch}
+                try{AccountApi.request("calls/end",credential,JSONObject().put("id",call.id).apply{if(reply in QuickReplies.messages&&!call.group)put("reply",reply)});return@launch}
                 catch(e:CancellationException){throw e}catch(e:AccountError){if(e.status<500)return@launch}catch(_:Exception){}
                 delay(700L*(attempt+1))
             }
@@ -190,3 +190,4 @@ class DeclineReceiver:BroadcastReceiver(){
         CoroutineScope(Dispatchers.Default).launch{try{withTimeoutOrNull(8_000){job.join()}}finally{pending.finish()}}
     }
 }
+

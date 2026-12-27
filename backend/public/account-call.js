@@ -18,7 +18,7 @@ export function createAccountCallLifecycle({roomId,token,fetcher=fetch,navigate,
         const response=await fetcher('/api/calls/status?id='+encodeURIComponent(roomId),{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:controller.signal});
         if([401,403,404].includes(response.status))return {active:false,group:false};
         if(!response.ok)return {active:true,group:false};
-        const call=await response.json();return {active:call.active!==false,group:call.group===true};
+        const call=await response.json();return {active:call.active!==false,group:call.group===true,...(typeof call.reply==="string"&&call.reply.startsWith("reply_")?{reply:call.reply}:{})};
       }catch{return {active:true,group:false}}
       finally{clearTimeout(timer)}
     },
@@ -28,3 +28,4 @@ export function createAccountCallLifecycle({roomId,token,fetcher=fetch,navigate,
     }
   };
 }
+

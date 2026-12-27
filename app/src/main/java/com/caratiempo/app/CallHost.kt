@@ -98,7 +98,7 @@ abstract class CallHost:ComponentActivity(){
             }
         }
     }
-    internal fun decline(call:Ringing){connecting?.cancel();answering=null;IncomingCalls.decline(applicationContext,call)}
+    internal fun decline(call:Ringing,reply:String=""){connecting?.cancel();answering=null;IncomingCalls.decline(applicationContext,call,reply)}
 
     override fun onKeyDown(keyCode:Int,event:KeyEvent):Boolean{
         // As on any phone, the volume buttons silence a ringing call.
@@ -141,7 +141,7 @@ abstract class CallHost:ComponentActivity(){
                 else if(state.upgrade)adding=true
                 else hint=state.contact.name+" needs the latest phone app or website before you can add people. Watches and TVs can only do one-to-one calls."
             }) else null,
-            details={Calls.engine?.details=it}),
+            details={Calls.engine?.details=it},point={Calls.engine?.point(it)==true}),
             remoteVideo={fill->remote?.let{FullVideo(it,mirror=false,fill=fill)}},
             localVideo={small->local?.let{if(small)SmallVideo(it,state.cameraFront) else FullVideo(it,mirror=state.cameraFront,fill=true)}})
         if(adding)AddPeopleSheet(2,setOf(state.peer),{adding=false}){ids->
@@ -151,3 +151,4 @@ abstract class CallHost:ComponentActivity(){
         }
     }
 }
+

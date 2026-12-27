@@ -134,3 +134,13 @@
 
 /* A contact call opened from Contacts dials by itself: only Cancel is needed. */
 [data-auto=true] .join{display:none}[data-auto=true] .setup-actions{justify-content:center}[data-auto=true][data-phase=joining] #setup{visibility:visible}
+
+
+/* The ring is an overlay, not a change to the outgoing camera picture. */
+.ct-pointer-mark{position:fixed;z-index:20;pointer-events:none;width:42px;height:42px;border:3px solid #38e8ff;box-shadow:0 0 0 2px #092432;border-radius:50%;transform:translate(-50%,-50%);display:grid;place-items:center}
+.ct-pointer-mark[hidden]{display:none}
+.ct-pointer-mark:after{content:"";width:8px;height:8px;border-radius:50%;background:#38e8ff}
+#ctPointer{position:fixed;top:calc(var(--top,0px) + 58px);left:calc(var(--left,0px) + 12px);z-index:8;padding:12px 17px;border:0;border-radius:24px;background:#17243c;color:white;font-weight:650}
+#ctPointer[aria-pressed=true]{background:#176b85}
+#ctPointer[hidden]{display:none}
+#localVideo.ct-pointed{object-fit:contain;background:#101a2c}

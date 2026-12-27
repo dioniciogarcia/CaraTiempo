@@ -24,6 +24,7 @@ internal class Handoff(val media:CallMedia,val link:PeerLink?,val token:String,v
  */
 internal class CallEngine(private val context:Context,systemId:String,private val onGroup:(Handoff)->Unit,private val ended:()->Unit):PeerLink.Owner{
     private val main=Handler(Looper.getMainLooper())
+    private val dialTone=DialTone()
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
     private val client=OkHttpClient.Builder().connectTimeout(10,TimeUnit.SECONDS).build()
     private val media=CallMedia(context).also{it.audio.systemId=systemId}
@@ -101,13 +102,14 @@ internal class CallEngine(private val context:Context,systemId:String,private va
     private fun closed(ws:WebSocket,code:Int,reason:String){
         when{
             code==4001->fail("Call moved to another device")
-            code==4002&&reason!="expired"->fail("Call ended")
+            code==4002&&reason!="expired"->{if(room.isNotEmpty()){roomReady=false;checkRoom();main.postDelayed({if(!stopped)fail("Call ended")},6_500)}else fail("Call ended")}
             code==1008->fail("Call unavailable or sign-in expired")
             else->dropped(ws)
         }
     }
     /** Only the socket is gone. The two people keep talking while it comes back. */
     private fun dropped(ws:WebSocket?){
+        dialTone.stop()
         if(stopped||ws==null||socket!==ws)return
         socket=null;ws.cancel();roomReady=false;probing=false;gate.reset()
         if(link?.negotiated!=true){
@@ -125,7 +127,7 @@ internal class CallEngine(private val context:Context,systemId:String,private va
             val r=try{AccountApi.request("calls/status?id=$room",password,hurry=true)}catch(e:AccountError){if(e.status in setOf(401,403,404,410)&&!roomReady)fail("Call ended");return@launch}catch(_:Exception){return@launch}
             if(stopped||roomReady)return@launch
             // The other person added people while this phone was away: follow them.
-            if(r.optBoolean("active")){if(r.optBoolean("group"))becomeGroup(null)} else fail(endedText(r.optString("reason")))
+            if(r.optBoolean("active")){if(r.optBoolean("group"))becomeGroup(null)} else endReason(r.optString("reply").ifBlank{r.optString("reason")})
         }
     }
     private fun networkChanged(){
@@ -148,6 +150,7 @@ internal class CallEngine(private val context:Context,systemId:String,private va
                 if(link?.negotiated!=true){
                     closePeer();Calls.update{it.copy(status=waiting(),canInvite=room.isEmpty())}
                     if(requestInvite){requestInvite=false;send("invite")}
+                    if(room.isNotEmpty()&&!IncomingCalls.wasAnswered(room)&&Calls.state.value.started==0L)dialTone.start()
                 }
             }
             "invited"->{val url=BASE+"/#invite="+m.getString("token");Calls.update{it.copy(invite=url,shareId=it.shareId+1,status=waiting())}}
@@ -155,10 +158,11 @@ internal class CallEngine(private val context:Context,systemId:String,private va
             "error"->when(m.optString("code")){
                 "expired"->dropped(socket)
                 "password"->fail("Incorrect room password");"full"->fail("Room is full. Close other sessions.");"replaced"->fail("Call moved to another device")
-                "ended"->fail(endedText(m.optString("reason")));"account"->fail("Call unavailable or sign-in expired");"deviceBusy"->fail("Answered on another device")
+                "ended"->endReason(m.optString("reason"));"account"->fail("Call unavailable or sign-in expired");"deviceBusy"->fail("Answered on another device")
                 else->fail("Room unavailable: "+m.optString("code"))
             }
             "ready","resumed"->{
+                dialTone.stop()
                 peerAway=false;Calls.update{it.copy(upgrade=m.optBoolean("upgrade"),peer=m.optString("peer"))}
                 if(m.getString("type")=="ready"){makePeer(m);return}
                 val l=link
@@ -195,10 +199,19 @@ internal class CallEngine(private val context:Context,systemId:String,private va
         val usable=if(m.optBoolean("direct"))servers.filter{it.urls.any{u->u.startsWith("stun:")}} else servers
         val l=runCatching{PeerLink(media,usable,pair,this,audioRate())}.getOrElse{fail("Could not start the call on this phone");return}
         link=l;recovery.begin(now())
-        if(m.optBoolean("offer")){l.addPicture();l.offer()}
+        if(m.optBoolean("offer")){l.addPicture();l.openPointer();l.offer()}
         Calls.update{it.copy(status=if(it.started>0)"Reconnecting…" else "Connecting…",canInvite=false)}
     }
     private fun audioRate()=Preferences.quality(context,Preferences.wifi(context)).audioRate
+    fun point(p:CameraPoint):Boolean{
+        val state=Calls.state.value
+        if(!state.connected||!state.remoteCamera)return false
+        if(link?.sendPointer(p)!=true)return false
+        CallPointer.flash(p,false);return true
+    }
+    override fun pointer(link:PeerLink,point:CameraPoint){
+        if(link===this.link&&Calls.state.value.camera)CallPointer.flash(point,true)
+    }
     override fun candidate(link:PeerLink,candidate:JSONObject){if(link===this.link)send("ice","pair" to pair,"candidate" to candidate)}
     override fun description(link:PeerLink,type:String,sdp:JSONObject){if(link===this.link){send(type,"pair" to pair,"sdp" to sdp);cap()}}
     override fun picture(link:PeerLink){if(link===this.link)Calls.update{it.copy(remote=link.remote)}}
@@ -236,6 +249,7 @@ internal class CallEngine(private val context:Context,systemId:String,private va
     private fun tellCamera(){send("media","pair" to pair,"camera" to (media.videoTrack!=null))}
     private fun cap(){val s=media.step;link?.cap(if(peerSyncSafe)minOf(s.rate,8_000_000) else s.rate,s.fps)}
     private fun closePeer(){
+        CallPointer.clear()
         syncTracker.reset();audioBuffer.reset()
         // The screen lets go of the picture before the connection that owns it is destroyed.
         Calls.update{it.copy(remote=null,remoteCamera=false,connected=false,metrics="",avSync="",audioDiagnostics=media.echoLabel)}
@@ -314,11 +328,12 @@ internal class CallEngine(private val context:Context,systemId:String,private va
         val l=link?.takeIf{it.negotiated};if(l==null)closePeer()
         val video=if(m!=null)m.optBoolean("video") else state.camera||state.remoteCamera
         val token=password
-        link=null;leaveSignaling(false)
+        link=null;CallPointer.clear();leaveSignaling(false)
         media.onChange={};media.onCameraLost={}
         onGroup(Handoff(media,l,token,room,video,state.started,state.remoteCamera,m?.optJSONObject("self"),m?.optJSONObject("peer")))
     }
     private fun leaveSignaling(notify:Boolean){
+        dialTone.stop()
         stopped=true
         val reachable=roomReady&&!probing
         if(notify)send("leave")
@@ -327,6 +342,9 @@ internal class CallEngine(private val context:Context,systemId:String,private va
         main.removeCallbacksAndMessages(null);scope.cancel();network.stop()
         socket?.close(1000,"left");socket=null;gate.reset();promoting=null;password=""
         client.dispatcher.executorService.shutdown();client.connectionPool.evictAll()
+    }
+    private fun endReason(reason:String){
+        if(room.isNotBlank()&&QuickReplies.receive(room,contactName,reason))fail("Call declined") else fail(endedText(reason))
     }
     private fun fail(message:String){if(stopped)return;stop(message);ended()}
     fun stop(message:String="Call ended"){

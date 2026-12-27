@@ -40,8 +40,18 @@ function notice(text=''){
 }
 let pollFailed=false;
 document.body.classList.toggle('signed-out',!token);$('login').hidden=!!token;$('lobby').hidden=!token;
+const quickReplies={reply_work:'No puedo responder ahora, estoy trabajando.',reply_later:'Te llamo más tarde.',reply_busy:'Estoy ocupada/o en este momento.',reply_driving:'Estoy conduciendo. Te llamo después.'};
+function showReply(code,name){
+ const dialog=document.createElement('dialog');dialog.className='ct-reply-screen';dialog.setAttribute('aria-label','Respuesta a la llamada');
+ const who=document.createElement('p');who.textContent=name||'CaraTiempo';const message=document.createElement('h1');message.textContent=quickReplies[code];
+ const note=document.createElement('p');note.textContent='Llamada finalizada';
+ const close=document.createElement('button');close.type='button';close.textContent='Entendido';close.onclick=()=>dialog.close();
+ dialog.addEventListener('close',()=>dialog.remove());dialog.append(who,message,note,close);document.body.append(dialog);dialog.showModal();
+ try{navigator.vibrate?.([600,200,600,200,600])}catch{}
+}
 function showCallResult(){
- const callResult=sessionStorage.getItem('ct.callResult');sessionStorage.removeItem('ct.callResult');sessionStorage.removeItem('ct.callContext');
+ const callResult=sessionStorage.getItem('ct.callResult');let name='';try{name=JSON.parse(sessionStorage.getItem('ct.callContext'))?.name||''}catch{}sessionStorage.removeItem('ct.callResult');sessionStorage.removeItem('ct.callContext');
+ if(Object.hasOwn(quickReplies,callResult)){showReply(callResult,name);return}
  if(callResult)notice(strings[lang][callResult]||t('callEnded'));
 }
 showCallResult();
@@ -114,6 +124,11 @@ function renderIncoming(calls){
  const answer=button(t('answer'),async()=>{stopRinging();let accepted;try{accepted=await api('calls/accept',{id:call.id})}catch(e){callSignature='';await refresh().catch(()=>{});throw e}join(call.id,labelOf(call),call.video,false,!!accepted?.group)},'control answer'+(call.video?' video':''));
  actions.append(button(t('decline'),async()=>{stopRinging();await api('calls/end',{id:call.id});await refresh()},'control decline'),answer);
  inbox.append(actions);
+ if(!call.group){
+  const replies=document.createElement('details');replies.className='ct-quick-replies';const summary=document.createElement('summary');summary.textContent=lang==='es'?'Responder y rechazar':'Reply and decline';replies.append(summary);
+  for(const [code,message] of Object.entries(quickReplies))replies.append(button(message,async()=>{await api('calls/end',{id:call.id,reply:code});stopRinging();await refresh()},'control'));
+  inbox.append(replies);
+ }
 }
 // Which photo belongs to someone in the contact list.
 const photoOf=id=>people.find(u=>u.id===id)?.photo||'';
@@ -300,3 +315,4 @@ async function startGroup(video){
  catch(e){$('groupError').textContent=e.message}finally{$('groupVoice').disabled=$('groupVideo').disabled=false}
 }
 $('groupVoice').onclick=()=>startGroup(false);$('groupVideo').onclick=()=>startGroup(true);
+

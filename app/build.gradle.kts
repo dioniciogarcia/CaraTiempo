@@ -12,8 +12,8 @@ android {
         applicationId = "com.caratiempo.app"
         minSdk = 31
         targetSdk = 35
-        versionCode = 21
-        versionName = "0.8.0"
+        versionCode = 22
+        versionName = "0.9.0"
         // Phones only; leaves out 28 MB of code for desktop processors.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
@@ -35,3 +35,4 @@ dependencies {
     implementation("io.github.webrtc-sdk:android:137.7151.03")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
+

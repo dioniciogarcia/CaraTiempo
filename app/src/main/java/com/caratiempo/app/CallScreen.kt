@@ -5,6 +5,8 @@ import android.graphics.SurfaceTexture
 import android.view.TextureView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -53,7 +55,7 @@ internal val Idle=Color.White.copy(alpha=.17f)
 
 internal class CallActions(val mute:()->Unit,val route:(Int)->Unit,val camera:()->Unit,val flip:()->Unit,val invite:()->Unit,val end:()->Unit,
     /** Null where nobody can be added: calls by link, and over the lock screen. */
-    val add:(()->Unit)?=null,val details:(Boolean)->Unit={})
+    val add:(()->Unit)?=null,val details:(Boolean)->Unit={},val point:(CameraPoint)->Boolean={false})
 
 /** What to say while the call is not connected, in words that don't mention rooms. */
 internal fun waitingText(state:CallState,answering:Boolean):String=when{
@@ -79,6 +81,14 @@ internal fun clock(seconds:Long)=if(seconds<3600)"%02d:%02d".format(seconds/60,s
     var controls by remember{mutableStateOf(true)}
     var details by remember{mutableStateOf(false)}
     var fill by remember{mutableStateOf(true)}
+    var pointing by remember{mutableStateOf(false)}
+    var pointerNotice by remember{mutableStateOf(false)}
+    val sent by CallPointer.sent.collectAsState()
+    val received by CallPointer.received.collectAsState()
+    val remoteAspect=cameraAspect(state.remote)
+    val localAspect=cameraAspect(state.local)
+    LaunchedEffect(remoteVisible){if(!remoteVisible)pointing=false}
+    LaunchedEffect(pointerNotice){if(pointerNotice){delay(2500);pointerNotice=false}}
     val name=if(state.contact.id=="private")"Call by link" else displayName(state.contact.name)
     LaunchedEffect(remoteVisible){controls=true}
     LaunchedEffect(details){actions.details(details)}
@@ -96,10 +106,27 @@ internal fun clock(seconds:Long)=if(seconds<3600)"%02d:%02d".format(seconds/60,s
             ownPictureFull->localVideo(false)
             else->Night(.5f)
         }
-        if(remoteVisible)Box(Modifier.fillMaxSize().clickable(remember{MutableInteractionSource()},indication=null,onClickLabel=if(controls)"Hide call controls" else "Show call controls"){controls=!controls})
+        if(remoteVisible){
+            PointerMark(sent,remoteAspect,fill,false)
+            Box(Modifier.fillMaxSize().pointerInput(pointing,remoteAspect,fill){
+                detectTapGestures{at->
+                    if(pointing){
+                        val point=PointerMath.fromScreen(at.x,at.y,size.width.toFloat(),size.height.toFloat(),remoteAspect,fill)
+                        if(point!=null&&!actions.point(point))pointerNotice=true
+                    }else controls=!controls
+                }
+            })
+        }
         if(ownPictureFull)Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(if(compact)120.dp else 240.dp).background(Brush.verticalGradient(listOf(Color(0xB3080E1E),Color.Transparent))))
 
         Box(Modifier.fillMaxSize().safeDrawingPadding()){
+            if(remoteVisible)Row(Modifier.align(Alignment.TopStart).padding(12.dp),verticalAlignment=Alignment.CenterVertically){
+                Surface(onClick={pointing=!pointing;controls=true},color=if(pointing)Color(0xFF1B7391) else Glass,shape=RoundedCornerShape(24.dp)){
+                    Label(if(pointing)"Pointer on" else "Pointer",15.sp,color=Color.White,modifier=Modifier.padding(horizontal=16.dp,vertical=12.dp))
+                }
+                if(pointerNotice)Label("Pointer needs the latest app on both devices",13.sp,color=Color.White,modifier=Modifier.padding(8.dp))
+            }
+
             if(!remoteVisible){
                 Column(Modifier.align(Alignment.TopCenter).padding(top=if(compact)2.dp else 34.dp,start=64.dp,end=64.dp).onGloballyPositioned{title=it.frame()},horizontalAlignment=Alignment.CenterHorizontally){
                     Label(name,if(compact)26.sp else 40.sp,FontWeight.Bold,Color.White,lines=1,modifier=Modifier.semantics{heading()})
@@ -168,9 +195,15 @@ internal fun clock(seconds:Long)=if(seconds<3600)"%02d:%02d".format(seconds/60,s
             }
         }
         // One place for your own picture, so moving it, turning the phone or hiding the controls never draws it anew.
-        if(ownPictureSmall)MovablePreview(if(compact)92.dp else 116.dp,if(compact)116.dp else 164.dp,listOfNotNull(panel.takeIf{shown},title.takeIf{!remoteVisible})){
+        if(ownPictureSmall){
+            val marked=received!=null&&localAspect>0
+            val markedWidth=minOf(maxWidth*.68f,280.dp,maxHeight*.46f*(if(localAspect>0)localAspect else 1f))
+            MovablePreview(if(marked)markedWidth else if(compact)92.dp else 116.dp,if(marked)markedWidth/localAspect else if(compact)116.dp else 164.dp,listOfNotNull(panel.takeIf{shown},title.takeIf{!remoteVisible})){
             localVideo(true)
+            PointerMark(received,localAspect,true,state.cameraFront)
+            if(marked)Label("Look here",13.sp,color=Color.White,modifier=Modifier.align(Alignment.TopCenter).background(Glass,RoundedCornerShape(12.dp)).padding(6.dp))
             if(shown)RoundButton(Icons.Rounded.Cameraswitch,"Flip camera",Modifier.align(Alignment.BottomEnd).padding(6.dp),container=Glass,tint=Color.White,iconSize=20.dp,enabled=!state.switchingCamera,onClick=actions.flip)
+            }
         }
     }
 }
@@ -240,3 +273,4 @@ private class TextureVideoView(context:Context):TextureView(context),VideoSink,T
         return true
     }
 }
+

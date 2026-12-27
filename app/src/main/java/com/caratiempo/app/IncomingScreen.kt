@@ -15,7 +15,8 @@ import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,7 +35,8 @@ import androidx.compose.ui.unit.sp
 internal val AnswerGreen=Color(0xFF1E9E54)
 private val Soft=Color(0xFFD3DFF1)
 
-@Composable internal fun IncomingScreen(call:Ringing,connecting:Boolean,onAccept:()->Unit,onDecline:()->Unit){
+@Composable internal fun IncomingScreen(call:Ringing,connecting:Boolean,onAccept:()->Unit,onDecline:()->Unit,onReply:(String)->Unit={}){
+    var replying by remember(call.id){mutableStateOf(false)}
     val name=if(call.test)"Practice call" else call.label
     val kind=if(call.group){if(call.video)"Incoming group video call" else "Incoming group voice call"}else if(call.video)"Incoming video call" else "Incoming voice call"
     BoxWithConstraints(Modifier.fillMaxSize()){
@@ -63,13 +65,15 @@ private val Soft=Color(0xFFD3DFF1)
         if(compact)Row(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal=28.dp),verticalAlignment=Alignment.CenterVertically){
             Face(name,face,!connecting);Spacer(Modifier.width(26.dp))
             Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){who()}
-            Spacer(Modifier.width(26.dp));buttons(Modifier.width(220.dp))
+            Spacer(Modifier.width(26.dp));Column(horizontalAlignment=Alignment.CenterHorizontally){buttons(Modifier.width(220.dp));if(!connecting&&!call.test&&!call.group)TextButton(onClick={replying=true}){Text("Reply & decline",color=Color.White)}}
         }else Column(Modifier.fillMaxSize().safeDrawingPadding().padding(top=40.dp,bottom=36.dp),horizontalAlignment=Alignment.CenterHorizontally){
             Column(Modifier.padding(horizontal=24.dp),horizontalAlignment=Alignment.CenterHorizontally){who()}
             Spacer(Modifier.weight(.8f));Face(name,face,!connecting);Spacer(Modifier.weight(1.25f))
             buttons(Modifier.widthIn(max=360.dp).fillMaxWidth().padding(horizontal=42.dp))
+            if(!connecting&&!call.test&&!call.group)TextButton(onClick={replying=true}){Text("Reply & decline",color=Color.White)}
         }
     }
+    if(replying)AlertDialog(onDismissRequest={replying=false},title={Text("Reply and decline")},text={Column{QuickReplies.messages.forEach{(code,message)->TextButton(onClick={replying=false;onReply(code)},modifier=Modifier.fillMaxWidth()){Text(message,fontSize=18.sp)}}}},confirmButton={TextButton(onClick={replying=false}){Text("Cancel")}})
 }
 /** One slow ring leaves the picture. Only the drawing repeats, nothing is laid out again; it stops when animations are off. */
 @Composable private fun Face(name:String,size:Dp,ringing:Boolean){
@@ -85,3 +89,4 @@ private val Soft=Color(0xFFD3DFF1)
     }
     Box(moving,contentAlignment=Alignment.Center){InitialAvatar(name,size,Color(0xFF38517F),Color.White)}
 }
+

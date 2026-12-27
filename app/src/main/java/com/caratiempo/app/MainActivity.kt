@@ -51,6 +51,7 @@ class MainActivity:CallHost(){
     private val problem=mutableStateOf("")
     /** Set when a missed-call notification opened the app. */
     private val openRecents=mutableStateOf(false)
+    private val quickShortcut=mutableStateOf<Intent?>(null)
     override fun report(message:String){problem.value=message}
     override fun onStart(){super.onStart();IncomingCalls.setAppVisible(this,true)}
     override fun onStop(){IncomingCalls.setAppVisible(this,false);super.onStop()}
@@ -80,6 +81,7 @@ class MainActivity:CallHost(){
         super.onNewIntent(intent)
         setIntent(intent)
         if(intent.action==RECENTS)openRecents.value=true
+        if(ContactShortcut.valid(this,intent))quickShortcut.value=intent
         CallNotifications.changed.value++
     }
     override fun onWindowFocusChanged(hasFocus:Boolean){
@@ -99,6 +101,7 @@ class MainActivity:CallHost(){
         }
         CallNotifications.channels(this)
         if(savedInstanceState==null&&intent.action==RECENTS)openRecents.value=true
+        if(savedInstanceState==null&&ContactShortcut.valid(this,intent))quickShortcut.value=intent
         setContent{
             CaraTheme{
                 val state by Calls.state.collectAsStateWithLifecycle()
@@ -112,6 +115,16 @@ class MainActivity:CallHost(){
                 LaunchedEffect(inCall,pip.value){if(pip.value&&!inCall)finish()}
                 val scope=rememberCoroutineScope()
                 val account=remember{AccountState(applicationContext,scope)}
+                val reply by QuickReplies.shown.collectAsStateWithLifecycle()
+                LaunchedEffect(quickShortcut.value,account.userId,account.busy,inCall){
+                    val shortcut=quickShortcut.value?:return@LaunchedEffect
+                    if(account.busy||account.userId.isBlank())return@LaunchedEffect
+                    quickShortcut.value=null
+                    if(inCall||IncomingCalls.current.value!=null){report("Finish the current call first.");return@LaunchedEffect}
+                    if(shortcut.getStringExtra("owner")!=account.userId){report("This shortcut belongs to another account.");return@LaunchedEffect}
+                    val person=account.people.find{it.id==shortcut.getStringExtra("contact")&&it.status=="accepted"}
+                    if(person==null)report("This contact is no longer available.") else account.call(person,shortcut.getBooleanExtra("video",false)){start(it)}
+                }
                 LaunchedEffect(account.token,inCall,groupState.room,owner){
                     if(account.token.isNotEmpty()&&!inCall&&groupState.room.isEmpty())owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
                         while(true){
@@ -263,9 +276,10 @@ class MainActivity:CallHost(){
                             else if(local!=null)FullVideo(local,mirror=state.cameraFront,fill=false)
                             else Text("CaraTiempo",color=Color.White)
                         }
+                        reply!=null&&!inCall&&ringing==null->QuickReplyScreen(reply!!){QuickReplies.shown.value=null}
                         state.active->ActiveCall(state)
                         groupState.room.isNotEmpty()->ActiveGroup(groupState,true,::groupCamera,null)
-                        ringing!=null->IncomingScreen(ringing,answering!=null,onAccept={answer(ringing)},onDecline={decline(ringing)})
+                        ringing!=null->IncomingScreen(ringing,answering!=null,onAccept={answer(ringing)},onDecline={decline(ringing)},onReply={decline(ringing,it)})
                         updating->{
                             BackHandler{updating=false}
                             UpdateScreen(update,BuildConfig.VERSION_NAME,!Preferences.wifi(this@MainActivity),UpdateActions(
@@ -322,7 +336,7 @@ class MainActivity:CallHost(){
                             var calls by remember(viewing){mutableStateOf<List<RecentCall>?>(null)}
                             LaunchedEffect(viewing,recents.revision){account.callsWith(viewing)?.let{calls=it}}
                             PersonScreen(person,calls,notice,account.busy,dismiss,onBack={viewing=""},onCall={video->account.call(person,video){start(it)}},
-                                onPhoto={choosePhoto(person.id)},onRemovePhoto={account.removePhoto(person.id)},onRemove={removing=person})
+                                onPin={video->if(!ContactShortcut.pin(this@MainActivity,account.userId,person,video))report("Home screen shortcuts are not supported by this launcher.")},onPhoto={choosePhoto(person.id)},onRemovePhoto={account.removePhoto(person.id)},onRemove={removing=person})
                         }
                         recentsOpen->{
                             BackHandler{recentsOpen=false}
@@ -373,3 +387,4 @@ class MainActivity:CallHost(){
     }
 }
 private enum class Sheet{NONE,LINK,ADD,NEW,GROUP}
+
